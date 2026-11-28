@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- only the photos folder is shared, and only with the camera app for one shot -->
+    <files-path name="photos" path="photos/" />
+    <!-- test builds only: the downloaded update, handed to the phone's installer -->
+    <cache-path name="update" path="update/" />
+</paths>

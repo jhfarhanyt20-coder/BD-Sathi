@@ -24,6 +24,9 @@ import com.bdcoder.sathi.ui.HomeScreen
 import com.bdcoder.sathi.ui.MedicineScreen
 import com.bdcoder.sathi.ui.SathiTheme
 import com.bdcoder.sathi.ui.SettingsScreen
+import com.bdcoder.sathi.update.Updater
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     /** bumps when the app comes back, so permission cards refresh */
@@ -74,5 +77,8 @@ class MainActivity : ComponentActivity() {
         resumed++
         // the "alarms" permission may have just been granted
         Alarms.rescheduleAll(this)
+        // test builds: look for a newer version (Play builds do nothing here)
+        Updater.onResume(this)
+        lifecycleScope.launch { Updater.checkIfDue(this@MainActivity) }
     }
 }

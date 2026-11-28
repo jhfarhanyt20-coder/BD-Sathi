@@ -54,6 +54,7 @@ object Doses {
 class ReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         Store.init(context)
+        if (intent.getBooleanExtra("test", false)) { test(context, intent); return }
         val medId = intent.getLongExtra(Alarms.EXTRA_MED, -1)
         val time = runCatching { LocalTime.parse(intent.getStringExtra(Alarms.EXTRA_TIME)) }.getOrNull() ?: return
         val date = intent.getStringExtra(Alarms.EXTRA_DATE) ?: LocalDate.now().toString()
@@ -64,6 +65,8 @@ class ReminderReceiver : BroadcastReceiver() {
         // already marked (for example from the app before the alarm)
         if (data.log(med.id, LocalDate.parse(date), time) != null) return
         val person = data.profile(med.profileId)?.name ?: ""
+        // the voice (own recording, then the medicine name) plays in a short foreground job
+        if (data.voiceOn && ReminderService.start(context, med.id, time, date)) return
         Notifier.dose(context, med, person, time, date)
         if (data.voiceOn) {
             val pending = goAsync()
@@ -72,8 +75,21 @@ class ReminderReceiver : BroadcastReceiver() {
             var ended = false
             val end = { if (!ended) { ended = true; runCatching { pending.finish() } } }
             timeout.postDelayed({ end() }, 9_000)
-            Voice.say(context, text, data.bangla) { end() }
+            Voice.say(context, text, data.bangla, data.speechRate) { end() }
         }
+    }
+}
+
+/** The Settings test: a sample medicine (id 0, not saved) rung the real way. */
+private fun test(context: Context, intent: Intent) {
+    val data = Store.current
+    val time = runCatching { LocalTime.parse(intent.getStringExtra(Alarms.EXTRA_TIME)) }.getOrNull() ?: LocalTime.now()
+    val sample = com.bdcoder.sathi.data.Medicine(id = 0, profileId = -1, name = L.t("পরীক্ষার ওষুধ", "Test medicine"),
+        dose = L.t("১টা", "1 tablet"), times = listOf(time), food = com.bdcoder.sathi.data.Food.AFTER, startDate = LocalDate.now())
+    Notifier.dose(context, sample, "", time, LocalDate.now().toString())
+    if (data.voiceOn) {
+        val text = L.speech("", sample.name, sample.dose, sample.food, data.bangla)
+        Voice.say(context, text, data.bangla, data.speechRate)
     }
 }
 

@@ -1,9 +1,15 @@
 package com.bdcoder.sathi.ui
 
-import android.app.TimePickerDialog
+import android.net.Uri
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -14,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -28,68 +35,118 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.FileProvider
 import com.bdcoder.sathi.L
 import com.bdcoder.sathi.data.Food
 import com.bdcoder.sathi.data.Medicine
+import com.bdcoder.sathi.data.NameReader
+import com.bdcoder.sathi.data.Photos
 import com.bdcoder.sathi.data.SathiData
 import com.bdcoder.sathi.data.Store
 import com.bdcoder.sathi.reminder.Alarms
+import com.bdcoder.sathi.reminder.Schedule
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.LocalTime
 
-private val PRESETS = listOf(LocalTime.of(8, 0), LocalTime.of(14, 0), LocalTime.of(21, 0))
+/** Common times, one tap each (no AM/PM mistakes). */
+private val PRESETS = listOf(LocalTime.of(8, 0), LocalTime.of(13, 0), LocalTime.of(17, 0), LocalTime.of(21, 0), LocalTime.of(22, 0))
 
 /** Bangla or English digits typed by the user -> number. */
 private fun number(text: String): Int? =
     text.map { c -> val i = "০১২৩৪৫৬৭৮৯".indexOf(c); if (i >= 0) '0' + i else c }
         .joinToString("").trim().toIntOrNull()
 
+/** "আজ রাত ১১:২৩" / "কাল সকাল ৮:০০" / "৩ ডিসেম্বর সকাল ৮:০০" */
+fun whenText(at: LocalDateTime): String {
+    val today = LocalDate.now()
+    val day = when (at.toLocalDate()) {
+        today -> L.t("আজ", "Today")
+        today.plusDays(1) -> L.t("কাল", "Tomorrow")
+        else -> L.digits(at.dayOfMonth.toString()) + "/" + L.digits(at.monthValue.toString())
+    }
+    return "$day ${L.time(at.toLocalTime())}"
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun EditMedicineScreen(data: SathiData, medicineId: Long?, profileId: Long, done: () -> Unit) {
     val context = LocalContext.current
     val old = medicineId?.let { data.medicine(it) }
+    val id = remember { old?.id ?: Store.newId() }
     var name by remember { mutableStateOf(old?.name ?: "") }
     var dose by remember { mutableStateOf(old?.dose ?: "") }
-    val times = remember { mutableStateListOf<LocalTime>().apply { addAll(old?.times ?: listOf(LocalTime.of(8, 0))) } }
+    val times = remember { mutableStateListOf<LocalTime>().apply { addAll(old?.times ?: emptyList()) } }
     var food by remember { mutableStateOf(old?.food ?: Food.AFTER) }
     var days by remember { mutableStateOf(old?.days?.takeIf { it > 0 }?.toString() ?: "") }
     var stock by remember { mutableStateOf(old?.stock?.toString() ?: "") }
     var perTake by remember { mutableStateOf((old?.perTake ?: 1).toString()) }
     var owner by remember { mutableStateOf(old?.profileId ?: profileId) }
+    var photo by remember { mutableStateOf(old?.photo) }
+    var photoBitmap by remember { mutableStateOf(Photos.load(context, old?.photo)) }
     var error by remember { mutableStateOf("") }
     var confirmDelete by remember { mutableStateOf(false) }
+    var picking by remember { mutableStateOf(false) }
+    var suggestions by remember { mutableStateOf<List<String>>(emptyList()) }
+    var reading by remember { mutableStateOf(false) }
 
-    fun pickTime(start: LocalTime, onPicked: (LocalTime) -> Unit) {
-        TimePickerDialog(context, { _, h, m -> onPicked(LocalTime.of(h, m)) }, start.hour, start.minute, false).show()
+    fun usePicture(uri: Uri?) {
+        if (uri == null) return
+        val saved = Photos.save(context, uri, id) ?: run {
+            Toast.makeText(context, L.t("ছবিটা নেওয়া গেল না", "Could not use that picture"), Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (photo != old?.photo) Photos.delete(context, photo) // an unsaved earlier pick
+        photo = saved
+        photoBitmap = Photos.load(context, saved)
+        // read the name printed on the strip
+        reading = true
+        NameReader.read(context, saved) { found ->
+            reading = false
+            suggestions = found
+            if (name.isBlank() && found.isNotEmpty()) name = found.first()
+        }
     }
+
+    val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { usePicture(it) }
+    val cameraUri = remember {
+        FileProvider.getUriForFile(context, "com.bdcoder.sathi.files", Photos.cameraTarget(context))
+    }
+    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok -> if (ok) usePicture(cameraUri) }
 
     fun save() {
         val n = name.trim()
         if (n.isEmpty()) { error = L.t("ওষুধের নাম লিখুন", "Enter the medicine name"); return }
-        if (times.isEmpty()) { error = L.t("অন্তত একটা সময় দিন", "Add at least one time"); return }
+        if (times.isEmpty()) { error = L.t("অন্তত একটা সময় বেছে নিন", "Choose at least one time"); return }
         val d = if (days.isBlank()) 0 else number(days)
         if (d == null || d < 0 || d > 3650) { error = L.t("কতদিন: সঠিক সংখ্যা লিখুন", "Days: enter a valid number"); return }
         val s = if (stock.isBlank()) null else number(stock)
         if (stock.isNotBlank() && (s == null || s < 0)) { error = L.t("কয়টা আছে: সঠিক সংখ্যা লিখুন", "Stock: enter a valid number"); return }
         val per = number(perTake)?.coerceIn(1, 20) ?: 1
-        val id = old?.id ?: Store.newId()
         val med = Medicine(
             id = id, profileId = owner, name = n, dose = dose.trim(), times = times.distinct().sorted(),
             food = food, startDate = old?.startDate ?: LocalDate.now(), days = d, stock = s, perTake = per,
             active = true, lowStockWarned = old?.lowStockWarned == true && s == old.stock,
+            photo = photo, createdAt = old?.createdAt?.takeIf { it > 0 } ?: System.currentTimeMillis(),
         )
+        if (old != null && old.photo != photo) Photos.delete(context, old.photo)
         old?.let { Alarms.cancel(context, it.id, it.times) }
         Store.update { st -> st.copy(medicines = st.medicines.filterNot { it.id == id } + med) }
         Alarms.rescheduleAll(context)
+        Schedule.firstRing(med, LocalDateTime.now())?.let {
+            Toast.makeText(context, L.t("প্রথম মনে করাবে: ", "First reminder: ") + whenText(it), Toast.LENGTH_LONG).show()
+        }
         done()
     }
 
@@ -103,23 +160,44 @@ fun EditMedicineScreen(data: SathiData, medicineId: Long?, profileId: Long, done
                 data.profiles.forEach { p -> Choice(p.name, p.id == owner) { owner = p.id } }
             }
 
+            Label(L.t("ওষুধের ছবি (পাতা বা বাক্সের) - ছবি দিলে নাম নিজেই বসে যাবে", "Photo of the strip or box - the name fills in by itself"))
+            if (photoBitmap != null) {
+                Image(photoBitmap!!.asImageBitmap(), contentDescription = name, contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxWidth().height(190.dp).clip(RoundedCornerShape(16.dp)))
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                SmallButton("📷 " + L.t("ছবি তুলুন", "Take photo"), C.green) { runCatching { camera.launch(cameraUri) } }
+                SmallButton("🖼 " + L.t("গ্যালারি", "Gallery"), C.cardHigh) {
+                    gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                }
+                if (photo != null) TextButton(onClick = { photo = null; photoBitmap = null }) {
+                    Text(L.t("সরান", "Remove"), color = C.muted)
+                }
+            }
+
             Label(L.t("ওষুধের নাম", "Medicine name"))
             OutlinedTextField(name, { name = it.take(60) }, singleLine = true, modifier = Modifier.fillMaxWidth(),
                 placeholder = { Text(L.t("যেমন: নাপা", "e.g. Napa")) })
+            if (reading) Text(L.t("ছবি থেকে নাম পড়ছে...", "Reading the name from the photo..."), color = C.muted, fontSize = 15.sp)
+            if (suggestions.isNotEmpty()) {
+                Text(L.t("ছবিতে পাওয়া নাম (চাপ দিয়ে বেছে নিন):", "Names found in the photo (tap one):"), color = C.muted, fontSize = 15.sp)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    suggestions.forEach { sgt -> Choice(sgt, name == sgt) { name = sgt } }
+                }
+            }
 
             Label(L.t("প্রতিবার কতটুকু", "How much each time"))
             OutlinedTextField(dose, { dose = it.take(40) }, singleLine = true, modifier = Modifier.fillMaxWidth(),
                 placeholder = { Text(L.t("যেমন: ১টা, আধা চামচ", "e.g. 1 tablet")) })
 
-            Label(L.t("কখন খাবেন", "When"))
+            Label(L.t("কখন খাবেন (চাপ দিয়ে বেছে নিন)", "When (tap to choose)"))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                times.sorted().forEach { t ->
-                    Choice(L.time(t) + "  ✕", true) { times.remove(t) }
+                PRESETS.forEach { t ->
+                    val on = t in times
+                    Choice((if (on) "✓ " else "") + L.time(t), on) { if (on) times.remove(t) else times.add(t) }
                 }
-                Choice("+ " + L.t("সময় যোগ", "Add time"), false) {
-                    val suggestion = PRESETS.firstOrNull { it !in times } ?: LocalTime.of(12, 0)
-                    pickTime(suggestion) { if (it !in times) times.add(it) }
-                }
+                times.filter { it !in PRESETS }.sorted().forEach { t -> Choice("✓ " + L.time(t) + "  ✕", true) { times.remove(t) } }
+                Choice("+ " + L.t("অন্য সময়", "Other time"), false) { picking = true }
             }
 
             Label(L.t("খাওয়ার আগে না পরে", "Before or after food"))
@@ -156,6 +234,11 @@ fun EditMedicineScreen(data: SathiData, medicineId: Long?, profileId: Long, done
         }
     }
 
+    if (picking) {
+        TimeDialog(start = LocalTime.now().plusMinutes(2).withSecond(0).withNano(0),
+            close = { picking = false }) { t -> if (t !in times) times.add(t); picking = false }
+    }
+
     if (confirmDelete && old != null) {
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
@@ -164,6 +247,7 @@ fun EditMedicineScreen(data: SathiData, medicineId: Long?, profileId: Long, done
             confirmButton = {
                 TextButton(onClick = {
                     Alarms.cancel(context, old.id, old.times)
+                    Photos.delete(context, old.photo)
                     Store.update { st -> st.copy(medicines = st.medicines.filterNot { it.id == old.id }) }
                     confirmDelete = false
                     done()
@@ -172,6 +256,58 @@ fun EditMedicineScreen(data: SathiData, medicineId: Long?, profileId: Long, done
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text(L.t("বাতিল", "Cancel")) } },
         )
     }
+}
+
+/**
+ * Time picker without AM/PM confusion: "সকাল" or "রাত" is chosen with big buttons
+ * and the result is shown in words before saving.
+ */
+@Composable
+private fun TimeDialog(start: LocalTime, close: () -> Unit, pick: (LocalTime) -> Unit) {
+    var hour12 by remember { mutableStateOf((start.hour % 12).let { if (it == 0) 12 else it }) }
+    var minute by remember { mutableStateOf(start.minute) }
+    var pm by remember { mutableStateOf(start.hour >= 12) }
+    val time = LocalTime.of((hour12 % 12) + if (pm) 12 else 0, minute)
+    AlertDialog(
+        onDismissRequest = close,
+        title = { Text(L.t("সময় বেছে নিন", "Choose a time")) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(14.dp), horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.fillMaxWidth()) {
+                Text(L.time(time), color = C.green, fontSize = 30.sp, fontWeight = FontWeight.Bold)
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Choice(L.t("দিন (AM)", "AM"), !pm) { pm = false }
+                    Choice(L.t("রাত (PM)", "PM"), pm) { pm = true }
+                }
+                Stepper(L.t("ঘণ্টা", "Hour"), L.digits(hour12.toString()),
+                    minus = { hour12 = if (hour12 == 1) 12 else hour12 - 1 }, plus = { hour12 = if (hour12 == 12) 1 else hour12 + 1 })
+                Stepper(L.t("মিনিট", "Minute"), L.digits("%02d".format(minute)),
+                    minus = { minute = (minute + 59) % 60 }, plus = { minute = (minute + 1) % 60 },
+                    minus5 = { minute = (minute + 55) % 60 }, plus5 = { minute = (minute + 5) % 60 })
+            }
+        },
+        confirmButton = { TextButton(onClick = { pick(time) }) { Text(L.t("ঠিক আছে", "OK"), fontSize = 18.sp) } },
+        dismissButton = { TextButton(onClick = close) { Text(L.t("বাতিল", "Cancel")) } },
+    )
+}
+
+@Composable
+private fun Stepper(label: String, value: String, minus: () -> Unit, plus: () -> Unit,
+                    minus5: (() -> Unit)? = null, plus5: (() -> Unit)? = null) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(label, color = C.muted, fontSize = 16.sp, modifier = Modifier.size(width = 58.dp, height = 24.dp))
+        minus5?.let { Round("−5", it) }
+        Round("−", minus)
+        Text(value, color = C.text, fontSize = 26.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 6.dp))
+        Round("+", plus)
+        plus5?.let { Round("+5", it) }
+    }
+}
+
+@Composable
+private fun Round(text: String, onClick: () -> Unit) {
+    Box(Modifier.size(44.dp).clip(RoundedCornerShape(50)).background(C.cardHigh).clickable(onClick = onClick),
+        contentAlignment = Alignment.Center) { Text(text, color = C.text, fontSize = 18.sp, fontWeight = FontWeight.Bold) }
 }
 
 @Composable

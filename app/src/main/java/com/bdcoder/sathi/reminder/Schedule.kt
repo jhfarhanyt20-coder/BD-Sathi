@@ -12,6 +12,10 @@ object Schedule {
     /** a dose not marked within this time counts as missed */
     const val MISSED_AFTER_MINUTES = 120L
 
+    /** The first time any of this medicine's slots rings after [now]. */
+    fun firstRing(medicine: Medicine, now: LocalDateTime): LocalDateTime? =
+        medicine.times.mapNotNull { nextAt(medicine, it, now) }.minOrNull()
+
     /** The next time this medicine's slot rings after [now], or null when the course is over. */
     fun nextAt(medicine: Medicine, time: LocalTime, now: LocalDateTime): LocalDateTime? {
         if (!medicine.active || time !in medicine.times) return null
@@ -23,7 +27,7 @@ object Schedule {
         return LocalDateTime.of(day, time)
     }
 
-    enum class State { DONE, SKIPPED, DUE, MISSED, LATER }
+    enum class State { DONE, SKIPPED, DUE, MISSED, LATER, SKIPPED_BEFORE_START }
 
     data class Dose(val medicine: Medicine, val time: LocalTime, val state: State)
 
@@ -33,6 +37,7 @@ object Schedule {
             .flatMap { med -> med.times.map { med to it } }
             .sortedWith(compareBy({ it.second }, { it.first.name }))
             .map { (med, time) -> Dose(med, time, state(data, med, date, time, now)) }
+            .filter { it.state != State.SKIPPED_BEFORE_START }
 
     fun state(data: SathiData, med: Medicine, date: LocalDate, time: LocalTime, now: LocalDateTime): State {
         when (data.log(med.id, date, time)?.status) {
@@ -41,6 +46,11 @@ object Schedule {
             null -> Unit
         }
         val at = LocalDateTime.of(date, time)
+        // a dose whose time had already passed when the medicine was added is not "missed"
+        if (med.createdAt > 0) {
+            val added = java.time.Instant.ofEpochMilli(med.createdAt).atZone(java.time.ZoneId.systemDefault()).toLocalDateTime()
+            if (at.isBefore(added)) return State.SKIPPED_BEFORE_START
+        }
         return when {
             now.isBefore(at) -> State.LATER
             now.isAfter(at.plusMinutes(MISSED_AFTER_MINUTES)) -> State.MISSED

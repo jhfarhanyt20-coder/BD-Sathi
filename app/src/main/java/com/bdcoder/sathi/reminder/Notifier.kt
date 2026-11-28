@@ -2,6 +2,7 @@ package com.bdcoder.sathi.reminder
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -14,26 +15,34 @@ import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import com.bdcoder.sathi.AlarmActivity
 import com.bdcoder.sathi.L
 import com.bdcoder.sathi.MainActivity
 import com.bdcoder.sathi.R
 import com.bdcoder.sathi.data.Medicine
+import com.bdcoder.sathi.data.Photos
 import java.time.LocalTime
 
 object Notifier {
-    const val CH_DOSE = "dose_alarm"
+    /** v2: alarm sound and lock-screen display (a channel's sound cannot change later) */
+    const val CH_DOSE = "dose_alarm_v2"
     const val CH_STOCK = "stock"
 
     fun channels(context: Context) {
         val nm = context.getSystemService(NotificationManager::class.java)
+        runCatching { nm.deleteNotificationChannel("dose_alarm") }
         val alarm = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM)
             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()
+        val sound = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+            ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
         nm.createNotificationChannel(NotificationChannel(CH_DOSE,
             L.t("ওষুধের সময়", "Medicine time"), NotificationManager.IMPORTANCE_HIGH).apply {
             description = L.t("ওষুধ খাওয়ার সময় হলে জানায়", "Rings when a medicine is due")
-            setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION), alarm)
+            setSound(sound, alarm)
             enableVibration(true)
-            vibrationPattern = longArrayOf(0, 400, 250, 400)
+            vibrationPattern = longArrayOf(0, 500, 300, 500, 300, 500)
+            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+            setBypassDnd(true)
         })
         nm.createNotificationChannel(NotificationChannel(CH_STOCK,
             L.t("ওষুধ কিনতে হবে", "Buy medicine"), NotificationManager.IMPORTANCE_DEFAULT))
@@ -42,6 +51,10 @@ object Notifier {
     fun allowed(context: Context): Boolean =
         Build.VERSION.SDK_INT < 33 || ContextCompat.checkSelfPermission(context,
             Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+
+    /** The full-screen alarm page may open over the lock screen. */
+    fun fullScreenAllowed(context: Context): Boolean =
+        Build.VERSION.SDK_INT < 34 || context.getSystemService(NotificationManager::class.java).canUseFullScreenIntent()
 
     fun doseId(medId: Long, time: LocalTime): Int = (medId * 1440 + time.hour * 60 + time.minute).toInt()
 
@@ -52,44 +65,67 @@ object Notifier {
                 .putExtra(Alarms.EXTRA_DATE, date),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
 
-    @SuppressLint("MissingPermission") // allowed() checks POST_NOTIFICATIONS first
-    fun dose(context: Context, med: Medicine, person: String, time: LocalTime, date: String) {
-        if (!allowed(context)) return
-        val id = doseId(med.id, time)
-        val open = PendingIntent.getActivity(context, id,
-            Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+    fun alarmPage(context: Context, med: Long, time: LocalTime, date: String): PendingIntent =
+        PendingIntent.getActivity(context, doseId(med, time),
+            Intent(context, AlarmActivity::class.java)
+                .putExtra(Alarms.EXTRA_MED, med).putExtra(Alarms.EXTRA_TIME, time.toString())
+                .putExtra(Alarms.EXTRA_DATE, date)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_USER_ACTION),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+
+    /** The dose notification: photo, name, time and the three buttons. */
+    fun build(context: Context, med: Medicine, person: String, time: LocalTime, date: String): Notification {
+        val id = doseId(med.id, time)
+        val page = alarmPage(context, med.id, time, date)
         val who = if (person == "নিজে") "" else "$person · "
         val detail = listOf(med.dose, L.food(med.food)).filter { it.isNotBlank() }.joinToString(" · ")
-        val n = NotificationCompat.Builder(context, CH_DOSE)
+        val photo = Photos.load(context, med.photo, 900)
+        val b = NotificationCompat.Builder(context, CH_DOSE)
             .setSmallIcon(R.drawable.ic_stat_pill)
             .setColor(0xFF16A34A.toInt())
             .setContentTitle("$who${med.name} · ${L.time(time)}")
             .setContentText(detail.ifBlank { L.t("ওষুধ খাওয়ার সময়", "Time for your medicine") })
-            .setCategory(NotificationCompat.CATEGORY_REMINDER)
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setContentIntent(open)
+            .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setContentIntent(page)
+            .setFullScreenIntent(page, true)
             .setAutoCancel(true)
+            .setOngoing(false)
             .addAction(0, L.t("খেয়েছি", "Taken"), action(context, ActionReceiver.TAKEN, med.id, time, date, id * 4 + 1))
             .addAction(0, L.t("১০ মিনিট পরে", "In 10 min"), action(context, ActionReceiver.SNOOZE, med.id, time, date, id * 4 + 2))
             .addAction(0, L.t("বাদ দিন", "Skip"), action(context, ActionReceiver.SKIP, med.id, time, date, id * 4 + 3))
-            .build()
-        runCatching { NotificationManagerCompat.from(context).notify(id, n) }
+        if (photo != null) {
+            b.setLargeIcon(photo)
+            b.setStyle(NotificationCompat.BigPictureStyle().bigPicture(photo).setSummaryText(detail))
+        }
+        return b.build()
     }
 
     @SuppressLint("MissingPermission") // allowed() checks POST_NOTIFICATIONS first
-    fun lowStock(context: Context, med: Medicine, person: String) {
+    fun show(context: Context, id: Int, n: Notification) {
         if (!allowed(context)) return
+        runCatching { NotificationManagerCompat.from(context).notify(id, n) }
+    }
+
+    fun dose(context: Context, med: Medicine, person: String, time: LocalTime, date: String) =
+        show(context, doseId(med.id, time), build(context, med, person, time, date))
+
+    fun lowStock(context: Context, med: Medicine, person: String) {
         val left = L.digits((med.stock ?: 0).toString())
         val who = if (person == "নিজে") "" else " ($person)"
+        val open = PendingIntent.getActivity(context, 7, Intent(context, MainActivity::class.java),
+            PendingIntent.FLAG_IMMUTABLE)
         val n = NotificationCompat.Builder(context, CH_STOCK)
             .setSmallIcon(R.drawable.ic_stat_pill)
             .setColor(0xFF16A34A.toInt())
             .setContentTitle(L.t("${med.name}$who কিনতে হবে", "Buy ${med.name}$who soon"))
             .setContentText(L.t("আর মাত্র $left টা বাকি আছে।", "Only $left left."))
+            .setContentIntent(open)
             .setAutoCancel(true)
+            .also { b -> Photos.load(context, med.photo, 300)?.let { b.setLargeIcon(it) } }
             .build()
-        runCatching { NotificationManagerCompat.from(context).notify((med.id * 7 + 3).toInt() or 0x40000000, n) }
+        show(context, (med.id * 7 + 3).toInt() or 0x40000000, n)
     }
 
     fun clear(context: Context, medId: Long, time: LocalTime) {

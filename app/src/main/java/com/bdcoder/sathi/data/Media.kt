@@ -1,0 +1,91 @@
+package com.bdcoder.sathi.data
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import android.media.ExifInterface
+import android.media.MediaRecorder
+import android.net.Uri
+import android.os.Build
+import java.io.File
+
+/** Medicine photos: kept small, inside the app (nothing leaves the phone). */
+object Photos {
+    private fun dir(context: Context) = File(context.filesDir, "photos").apply { mkdirs() }
+
+    fun file(context: Context, name: String) = File(dir(context), name)
+
+    /** A temporary file the camera writes into. */
+    fun cameraTarget(context: Context): File = File(dir(context), "camera.jpg")
+
+    /** Copies a picked or taken picture into the app, turned upright and at most 1200 px. */
+    fun save(context: Context, source: Uri, id: Long): String? = runCatching {
+        val bytes = context.contentResolver.openInputStream(source)?.use { it.readBytes() } ?: return null
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        var sample = 1
+        while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= 1200) sample *= 2
+        var bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size,
+            BitmapFactory.Options().apply { inSampleSize = sample }) ?: return null
+        val rotation = runCatching {
+            when (ExifInterface(bytes.inputStream()).getAttributeInt(ExifInterface.TAG_ORIENTATION, 1)) {
+                ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+                ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+                ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+                else -> 0f
+            }
+        }.getOrDefault(0f)
+        if (rotation != 0f) {
+            bmp = Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, Matrix().apply { postRotate(rotation) }, true)
+        }
+        val name = "med_${id}_${System.currentTimeMillis()}.jpg"
+        file(context, name).outputStream().use { bmp.compress(Bitmap.CompressFormat.JPEG, 85, it) }
+        name
+    }.getOrNull()
+
+    fun load(context: Context, name: String?, maxSide: Int = 600): Bitmap? {
+        if (name.isNullOrBlank()) return null
+        val f = file(context, name)
+        if (!f.isFile) return null
+        return runCatching {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(f.path, bounds)
+            var sample = 1
+            while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= maxSide) sample *= 2
+            BitmapFactory.decodeFile(f.path, BitmapFactory.Options().apply { inSampleSize = sample })
+        }.getOrNull()
+    }
+
+    fun delete(context: Context, name: String?) {
+        if (!name.isNullOrBlank()) runCatching { file(context, name).delete() }
+    }
+}
+
+/** Short messages recorded in a family member's own voice. */
+object VoiceClips {
+    const val MAX_MS = 8_000
+
+    private fun dir(context: Context) = File(context.filesDir, "voices").apply { mkdirs() }
+
+    fun file(context: Context, name: String) = File(dir(context), name)
+
+    fun newName(profileId: Long) = "voice_${profileId}_${System.currentTimeMillis()}.m4a"
+
+    fun recorder(context: Context, target: File): MediaRecorder {
+        @Suppress("DEPRECATION")
+        val r = if (Build.VERSION.SDK_INT >= 31) MediaRecorder(context) else MediaRecorder()
+        r.setAudioSource(MediaRecorder.AudioSource.MIC)
+        r.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+        r.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+        r.setAudioEncodingBitRate(96_000)
+        r.setAudioSamplingRate(44_100)
+        r.setMaxDuration(MAX_MS)
+        r.setOutputFile(target.path)
+        return r
+    }
+
+    fun delete(context: Context, name: String?) {
+        if (!name.isNullOrBlank()) runCatching { file(context, name).delete() }
+    }
+}

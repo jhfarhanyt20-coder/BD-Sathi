@@ -17,6 +17,8 @@ data class SathiData(
     val voiceOn: Boolean = true,
     val bangla: Boolean = true,
     val nextId: Long = 1,
+    /** text-to-speech speed: 0.6 (slow) .. 1.2 */
+    val speechRate: Float = 0.85f,
 ) {
     fun profile(id: Long) = profiles.firstOrNull { it.id == id }
     fun medicine(id: Long) = medicines.firstOrNull { it.id == id }
@@ -29,6 +31,7 @@ data class SathiData(
         .put("medicines", JSONArray(medicines.map { it.toJson() }))
         .put("logs", JSONArray(logs.map { it.toJson() }))
         .put("voiceOn", voiceOn).put("bangla", bangla).put("nextId", nextId)
+        .put("speechRate", speechRate.toDouble())
 
     companion object {
         fun from(o: JSONObject): SathiData {
@@ -43,6 +46,7 @@ data class SathiData(
                 voiceOn = o.optBoolean("voiceOn", true),
                 bangla = o.optBoolean("bangla", true),
                 nextId = o.optLong("nextId", 1),
+                speechRate = o.optDouble("speechRate", 0.85).toFloat().coerceIn(0.5f, 1.3f),
             )
         }
     }

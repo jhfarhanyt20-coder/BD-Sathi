@@ -64,6 +64,15 @@ object Alarms {
         times.forEach { am.cancel(intent(context, medId, it, null)) }
     }
 
+    /** Settings "test": rings a sample reminder after [seconds], exactly like a real one. */
+    fun test(context: Context, seconds: Long = 60) {
+        val i = Intent(context, ReminderReceiver::class.java).putExtra("test", true)
+            .putExtra(EXTRA_TIME, LocalTime.now().plusSeconds(seconds).withSecond(0).withNano(0).toString())
+        val op = PendingIntent.getBroadcast(context, 999_999, i,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        ring(context, LocalDateTime.now().plusSeconds(seconds), op)
+    }
+
     /** "Remind me in 10 minutes": a one-time alarm for the same dose. */
     fun snooze(context: Context, medId: Long, time: LocalTime, date: String, minutes: Long = 10) {
         val i = Intent(context, ReminderReceiver::class.java)

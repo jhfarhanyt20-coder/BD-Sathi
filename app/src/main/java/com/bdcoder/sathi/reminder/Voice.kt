@@ -13,7 +13,7 @@ object Voice {
      * Speaks [text] and calls [done] when it finished, failed or took too long.
      * [done] gets false when no Bangla (or English) voice is available.
      */
-    fun say(context: Context, text: String, bangla: Boolean, done: (Boolean) -> Unit = {}) {
+    fun say(context: Context, text: String, bangla: Boolean, rate: Float = 0.85f, done: (Boolean) -> Unit = {}) {
         var tts: TextToSpeech? = null
         var finished = false
         fun finish(ok: Boolean) {
@@ -29,7 +29,12 @@ object Voice {
             var result = engine.setLanguage(wanted)
             if (bangla && result < TextToSpeech.LANG_AVAILABLE) result = engine.setLanguage(Locale.forLanguageTag("bn"))
             if (result < TextToSpeech.LANG_AVAILABLE) { finish(false); return@TextToSpeech }
-            engine.setSpeechRate(0.9f)
+            engine.setSpeechRate(rate)
+            engine.setPitch(1.05f)
+            // speak on the alarm stream: it is heard even when media volume is low
+            engine.setAudioAttributes(android.media.AudioAttributes.Builder()
+                .setUsage(android.media.AudioAttributes.USAGE_ALARM)
+                .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build())
             engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                 override fun onStart(id: String?) {}
                 override fun onDone(id: String?) = finish(true)

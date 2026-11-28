@@ -23,7 +23,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -63,6 +62,7 @@ fun MedicineScreen(
     val doses = Schedule.day(data, profileId, today, now)
     val missedWeek = Schedule.missed(data, profileId, 7, now).size
     var newProfile by remember { mutableStateOf(false) }
+    var editProfile by remember { mutableStateOf<Profile?>(null) }
 
     Box(Modifier.fillMaxSize().background(C.bg)) {
         Column(Modifier.fillMaxSize()) {
@@ -74,10 +74,11 @@ fun MedicineScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 data.profiles.forEach { p ->
                     val on = p.id == profileId
-                    Text(p.name, color = if (on) androidx.compose.ui.graphics.Color.White else C.text, fontSize = 17.sp,
+                    Text((if (p.voiceFile != null) "🎤 " else "") + p.name, color = if (on) androidx.compose.ui.graphics.Color.White else C.text, fontSize = 17.sp,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.clip(RoundedCornerShape(50)).background(if (on) C.green else C.card)
-                            .clickable { selectProfile(p.id) }.padding(horizontal = 16.dp, vertical = 9.dp))
+                            .clickable { if (on) editProfile = p else selectProfile(p.id) }
+                            .padding(horizontal = 16.dp, vertical = 9.dp))
                 }
                 Text("+ " + L.t("মানুষ যোগ", "Add person"), color = C.green, fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.clip(RoundedCornerShape(50)).background(C.card)
@@ -111,7 +112,8 @@ fun MedicineScreen(
                     mine.forEach { m ->
                         Card(Modifier.fillMaxWidth(), onClick = { edit(m.id) }) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Column(Modifier.weight(1f)) {
+                                Thumb(m.photo)
+                                Column(Modifier.weight(1f).padding(start = 12.dp)) {
                                     Text(m.name, color = C.text, fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
                                     Text(m.times.joinToString(", ") { L.time(it) }, color = C.muted, fontSize = 15.sp)
                                     if (!m.runsOn(today) && m.endDate != null && today.isAfter(m.endDate)) {
@@ -138,37 +140,16 @@ fun MedicineScreen(
     }
 
     if (newProfile) {
-        var name by remember { mutableStateOf("") }
-        AlertDialog(
-            onDismissRequest = { newProfile = false },
-            title = { Text(L.t("কার ওষুধ?", "Whose medicine?")) },
-            text = {
-                Column {
-                    Text(L.t("যেমন: আব্বা, আম্মা, দাদু", "For example: Father, Mother"), color = C.muted)
-                    OutlinedTextField(value = name, onValueChange = { name = it.take(30) }, singleLine = true)
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    val n = name.trim()
-                    if (n.isNotEmpty()) {
-                        val id = Store.newId()
-                        Store.update { it.copy(profiles = it.profiles + Profile(id, n)) }
-                        selectProfile(id)
-                    }
-                    newProfile = false
-                }) { Text(L.t("যোগ করুন", "Add")) }
-            },
-            dismissButton = { TextButton(onClick = { newProfile = false }) { Text(L.t("বাতিল", "Cancel")) } },
-        )
+        ProfileDialog(null, close = { newProfile = false }) { selectProfile(it) }
     }
+    editProfile?.let { p -> ProfileDialog(p, close = { editProfile = null }) {} }
 }
 
 @Composable
 private fun DoseRow(d: Schedule.Dose, taken: () -> Unit, skip: () -> Unit, undo: () -> Unit) {
     val color = when (d.state) {
         Schedule.State.DONE -> C.green
-        Schedule.State.SKIPPED -> C.muted
+        Schedule.State.SKIPPED, Schedule.State.SKIPPED_BEFORE_START -> C.muted
         Schedule.State.MISSED -> C.red
         Schedule.State.DUE -> C.amber
         Schedule.State.LATER -> C.blue
@@ -176,6 +157,7 @@ private fun DoseRow(d: Schedule.Dose, taken: () -> Unit, skip: () -> Unit, undo:
     Card(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Dot(color)
+            Box(Modifier.padding(start = 10.dp)) { Thumb(d.medicine.photo, 64) }
             Column(Modifier.weight(1f).padding(start = 12.dp)) {
                 Text(L.time(d.time), color = C.muted, fontSize = 15.sp)
                 Text(d.medicine.name, color = C.text, fontSize = 20.sp, fontWeight = FontWeight.Bold)

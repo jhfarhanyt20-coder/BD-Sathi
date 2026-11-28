@@ -1,9 +1,13 @@
 package com.bdcoder.sathi.ui
 
+import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.os.PowerManager
 import android.provider.Settings
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -15,14 +19,18 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -30,6 +38,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.bdcoder.sathi.BuildConfig
 import com.bdcoder.sathi.L
 import com.bdcoder.sathi.data.Food
@@ -38,56 +47,130 @@ import com.bdcoder.sathi.data.Store
 import com.bdcoder.sathi.reminder.Alarms
 import com.bdcoder.sathi.reminder.Notifier
 import com.bdcoder.sathi.reminder.Voice
+import com.bdcoder.sathi.update.UpdateState
+import com.bdcoder.sathi.update.Updater
+import kotlinx.coroutines.launch
+
+/** Phone makers that stop alarms of apps unless "Autostart" / battery settings allow them. */
+private val STRICT_MAKERS = setOf("xiaomi", "redmi", "poco", "oppo", "realme", "vivo", "iqoo", "oneplus", "huawei", "honor", "infinix", "tecno", "itel")
+
+private fun openFirst(context: Context, intents: List<Intent>): Boolean {
+    for (i in intents) {
+        if (runCatching { context.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); true }.getOrDefault(false)) return true
+    }
+    return false
+}
+
+private fun autostartIntents(context: Context): List<Intent> = listOf(
+    Intent().setComponent(ComponentName("com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity")),
+    Intent().setComponent(ComponentName("com.coloros.safecenter", "com.coloros.safecenter.permission.startup.StartupAppListActivity")),
+    Intent().setComponent(ComponentName("com.oppo.safe", "com.oppo.safe.permission.startup.StartupAppListActivity")),
+    Intent().setComponent(ComponentName("com.vivo.permissionmanager", "com.vivo.permissionmanager.activity.BgStartUpManagerActivity")),
+    Intent().setComponent(ComponentName("com.iqoo.secure", "com.iqoo.secure.ui.phoneoptimize.BgStartUpManager")),
+    Intent().setComponent(ComponentName("com.huawei.systemmanager", "com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity")),
+    Intent().setComponent(ComponentName("com.transsion.phonemaster", "com.cyin.himgr.autostart.AutoStartActivity")),
+    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}")),
+)
 
 @Composable
 fun SettingsScreen(data: SathiData, back: () -> Unit, askNotifications: () -> Unit, refresh: Int) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var hasBangla by remember { mutableStateOf<Boolean?>(null) }
     var testing by remember { mutableStateOf(false) }
+    var rate by remember { mutableFloatStateOf(data.speechRate) }
     LaunchedEffect(refresh) { Voice.hasBangla(context) { hasBangla = it } }
     val exact = Alarms.canRingOnTime(context)
     val notes = Notifier.allowed(context)
+    val fullScreen = Notifier.fullScreenAllowed(context)
+    val battery = context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName)
+    val strictPhone = Build.MANUFACTURER.lowercase() in STRICT_MAKERS || Build.BRAND.lowercase() in STRICT_MAKERS
+    val update by Updater.state.collectAsStateWithLifecycle()
 
     Column(Modifier.fillMaxSize().background(C.bg)) {
         TopBar(L.t("সেটিংস", "Settings"), onBack = back)
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
 
+            // ---- the most useful thing first: does it really ring?
+            Card(Modifier.fillMaxWidth(), color = C.greenSoft) {
+                Text(L.t("মনে করানো পরীক্ষা করুন", "Test a reminder"), color = C.text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                Text(L.t("১ মিনিট পরে একটা পরীক্ষার এলার্ম বাজবে। ফোন লক করে রেখে দেখুন।",
+                    "A test alarm rings in 1 minute. Lock the phone and wait."), color = C.muted, fontSize = 15.sp)
+                SmallButton(L.t("১ মিনিট পরে বাজিয়ে দেখুন", "Ring in 1 minute"), C.green) {
+                    Alarms.test(context, 60)
+                    Toast.makeText(context, L.t("১ মিনিট পরে বাজবে", "Rings in 1 minute"), Toast.LENGTH_LONG).show()
+                }
+            }
+
             Card(Modifier.fillMaxWidth()) {
                 Toggle(L.t("বাংলা ভাষা", "Bangla language"), data.bangla) { on -> Store.update { it.copy(bangla = on) } }
                 Toggle(L.t("কথা বলে মনে করাবে", "Say the reminder aloud"), data.voiceOn) { on -> Store.update { it.copy(voiceOn = on) } }
+                Text(L.t("কথার গতি", "Speaking speed") + ": " +
+                    if (rate < 0.75f) L.t("ধীরে", "slow") else if (rate > 1.0f) L.t("দ্রুত", "fast") else L.t("মাঝারি", "normal"),
+                    color = C.muted, fontSize = 15.sp)
+                Slider(value = rate, onValueChange = { rate = it }, valueRange = 0.6f..1.2f,
+                    onValueChangeFinished = { Store.update { it.copy(speechRate = rate) } },
+                    colors = SliderDefaults.colors(thumbColor = C.green, activeTrackColor = C.green))
                 SmallButton(if (testing) L.t("বলছে...", "Speaking...") else L.t("ভয়েস শুনে দেখুন", "Test the voice"), C.green) {
                     testing = true
-                    val text = L.speech("আব্বা", L.t("প্রেশারের ওষুধ", "blood pressure medicine"),
+                    val text = L.speech("আব্বু", L.t("প্রেশারের ওষুধ", "blood pressure medicine"),
                         L.t("১টা", "1 tablet"), Food.AFTER, data.bangla)
-                    Voice.say(context, text, data.bangla) { testing = false }
+                    Voice.say(context, text, data.bangla, rate) { testing = false }
                 }
+                Text(L.t("আরও আপন করতে: ওষুধ পেজে মানুষের নামে চাপ দিয়ে নিজের কণ্ঠে রেকর্ড করুন।",
+                    "For a warmer voice: tap a person's name on the medicine page and record your own voice."),
+                    color = C.muted, fontSize = 14.sp)
                 if (data.bangla && hasBangla == false) {
                     Text(L.t("ফোনে বাংলা ভয়েস নেই। Google Speech Services থেকে বাংলা ভয়েস নামিয়ে নিন।",
                         "No Bangla voice on this phone. Install it from Google Speech Services."), color = C.amber, fontSize = 15.sp)
-                    SmallButton(L.t("ভয়েস সেটিংস খুলুন", "Open voice settings"), C.cardHigh) {
-                        runCatching { context.startActivity(Intent("com.android.settings.TTS_SETTINGS").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                    }
+                }
+                SmallButton(L.t("ফোনের ভয়েস সেটিংস", "Phone voice settings"), C.cardHigh) {
+                    openFirst(context, listOf(Intent("com.android.settings.TTS_SETTINGS"), Intent(Settings.ACTION_SETTINGS)))
                 }
             }
 
-            Card(Modifier.fillMaxWidth(), color = if (notes) C.card else C.redSoft) {
-                Text(L.t("নোটিফিকেশন", "Notifications"), color = C.text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-                Text(if (notes) L.t("চালু আছে", "On") else L.t("বন্ধ আছে, তাই মনে করাতে পারবে না", "Off, so reminders cannot show"),
-                    color = C.muted, fontSize = 15.sp)
-                if (!notes) SmallButton(L.t("চালু করুন", "Turn on"), C.green, askNotifications)
+            Status(L.t("নোটিফিকেশন", "Notifications"), notes,
+                L.t("বন্ধ আছে, তাই মনে করাতে পারবে না", "Off, so reminders cannot show"), onFix = askNotifications)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                Status(L.t("ঠিক সময়ে বাজবে", "Ring on time"), exact,
+                    L.t("চালু না করলে দেরিতে বাজতে পারে", "Without it reminders can be late")) {
+                    openFirst(context, listOf(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:${context.packageName}"))))
+                }
+            }
+            if (Build.VERSION.SDK_INT >= 34) {
+                Status(L.t("লক স্ক্রিনে বড় এলার্ম পেজ", "Full-screen alarm page"), fullScreen,
+                    L.t("চালু করলে ফোন লক থাকলেও ছবিসহ বড় পেজ খুলবে", "Turn on to show the big page with the photo on the lock screen")) {
+                    openFirst(context, listOf(Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:${context.packageName}"))))
+                }
+            }
+            Status(L.t("ব্যাটারি সেভার থেকে মুক্ত", "Not stopped by battery saver"), battery,
+                L.t("ব্যাটারি সেটিংসে BD সাথীকে \"No restrictions\" দিন", "Set BD Sathi to \"No restrictions\" in battery settings")) {
+                openFirst(context, listOf(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS),
+                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}"))))
+            }
+            if (strictPhone) {
+                Card(Modifier.fillMaxWidth(), color = C.amberSoft) {
+                    Text(L.t("${Build.BRAND} ফোনের জন্য জরুরি", "Important for ${Build.BRAND} phones"),
+                        color = C.text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                    Text(L.t("এই ফোন অনেক সময় অ্যাপ বন্ধ করে দেয়, তখন এলার্ম বাজে না। \"Autostart\" চালু করুন আর ব্যাটারিতে \"No restrictions\" দিন।",
+                        "This phone often stops apps, and then alarms don't ring. Turn on \"Autostart\" and set battery to \"No restrictions\"."),
+                        color = C.muted, fontSize = 15.sp)
+                    SmallButton(L.t("Autostart চালু করুন", "Open Autostart"), C.green) { openFirst(context, autostartIntents(context)) }
+                }
             }
 
-            Card(Modifier.fillMaxWidth(), color = if (exact) C.card else C.amberSoft) {
-                Text(L.t("ঠিক সময়ে বাজবে", "Ring on time"), color = C.text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-                Text(if (exact) L.t("চালু আছে", "On")
-                else L.t("চালু না করলে কয়েক মিনিট দেরিতে বাজতে পারে", "Without it reminders can be a few minutes late"),
-                    color = C.muted, fontSize = 15.sp)
-                if (!exact && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    SmallButton(L.t("চালু করুন", "Turn on"), C.green) {
-                        runCatching {
-                            context.startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
-                                Uri.parse("package:${context.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            if (Updater.enabled) {
+                Card(Modifier.fillMaxWidth()) {
+                    Text(L.t("আপডেট", "Updates"), color = C.text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                    Text(L.t("এই ভার্সন: ", "This version: ") + L.digits(BuildConfig.VERSION_NAME), color = C.muted, fontSize = 15.sp)
+                    UpdateLine(update)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        when (update) {
+                            is UpdateState.Available, is UpdateState.Ready, is UpdateState.NeedsPermission ->
+                                SmallButton(L.t("এখনই আপডেট করুন", "Update now"), C.green) { scope.launch { Updater.installNow(context) } }
+                            is UpdateState.Checking, is UpdateState.Downloading, is UpdateState.Installing -> Unit
+                            else -> SmallButton(L.t("আপডেট দেখুন", "Check for updates"), C.cardHigh) { scope.launch { Updater.check(context) } }
                         }
                     }
                 }
@@ -103,6 +186,35 @@ fun SettingsScreen(data: SathiData, back: () -> Unit, askNotifications: () -> Un
             }
             Spacer(Modifier.height(30.dp))
         }
+    }
+}
+
+@Composable
+fun UpdateLine(s: UpdateState) {
+    val (text, color) = when (s) {
+        is UpdateState.Checking -> L.t("দেখছে...", "Checking...") to C.muted
+        is UpdateState.UpToDate -> L.t("সবচেয়ে নতুন ভার্সন আছে", "You have the latest version") to C.green
+        is UpdateState.Available -> L.t("নতুন ভার্সন ${L.digits(s.version)} আছে", "New version ${s.version} is available") to C.amber
+        is UpdateState.Downloading -> L.t("নামাচ্ছে... ${L.digits((s.progress * 100).toInt().toString())}%", "Downloading... ${(s.progress * 100).toInt()}%") to C.muted
+        is UpdateState.Ready -> L.t("নতুন ভার্সন ${L.digits(s.version)} তৈরি, এক চাপে ইনস্টল", "Version ${s.version} is ready to install") to C.green
+        is UpdateState.NeedsPermission -> L.t("\"এই উৎস থেকে অ্যাপ\" অনুমতি দিন, তারপর ফিরে আসুন", "Allow \"install from this source\", then come back") to C.amber
+        is UpdateState.Installing -> L.t("ইনস্টল হচ্ছে...", "Installing...") to C.muted
+        is UpdateState.Problem -> L.t(s.bangla, s.english) to C.red
+        else -> "" to C.muted
+    }
+    if (text.isNotEmpty()) Text(text, color = color, fontSize = 15.sp)
+}
+
+@Composable
+private fun Status(title: String, ok: Boolean, problem: String, onFix: () -> Unit) {
+    Card(Modifier.fillMaxWidth(), color = if (ok) C.card else C.amberSoft) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(title, color = C.text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                Text(if (ok) L.t("✓ চালু আছে", "✓ On") else problem, color = if (ok) C.green else C.muted, fontSize = 15.sp)
+            }
+        }
+        if (!ok) SmallButton(L.t("চালু করুন", "Turn on"), C.green, onFix)
     }
 }
 

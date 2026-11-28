@@ -6,11 +6,25 @@
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- the alarm page opens over the lock screen, like an alarm clock -->
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <!-- a short job that plays the reminder voice while the phone sleeps -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <!-- record a family member's own voice message (only when the user taps Record) -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
 
-    <!-- the phone's own text-to-speech engine says the reminder in Bangla -->
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
+
     <queries>
+        <!-- the phone's own text-to-speech engine says the reminder in Bangla -->
         <intent>
             <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+        <!-- the camera app, to photograph a medicine strip -->
+        <intent>
+            <action android:name="android.media.action.IMAGE_CAPTURE" />
         </intent>
     </queries>
 
@@ -34,6 +48,20 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".AlarmActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTop"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true"
+            android:taskAffinity="com.bdcoder.sathi.alarm" />
+
+        <service
+            android:name=".reminder.ReminderService"
+            android:exported="false"
+            android:foregroundServiceType="shortService" />
+
         <receiver
             android:name=".reminder.ReminderReceiver"
             android:exported="false" />
@@ -51,5 +79,16 @@
                 <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
             </intent-filter>
         </receiver>
+
+        <!-- hands the camera app a file inside BD Sathi to save the photo into -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="com.bdcoder.sathi.files"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
     </application>
 </manifest>

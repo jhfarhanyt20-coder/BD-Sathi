@@ -5,9 +5,10 @@ plugins {
 
 // Version: set by CI from the git tag (v1.2.3 -> 1.2.3); local builds use the default.
 val appVersionName: String = (System.getenv("APP_VERSION") ?: "0.1.0").removePrefix("v")
+// Room for many small test versions: 0.1.1 ... 0.1.9999 (each step stays newer).
 val appVersionCode: Int = appVersionName.split(".").let { p ->
     val n = p.map { it.toIntOrNull() ?: 0 } + listOf(0, 0, 0)
-    n[0] * 10000 + n[1] * 100 + n[2]
+    n[0] * 1_000_000 + n[1].coerceAtMost(99) * 10_000 + n[2].coerceAtMost(9_999)
 }.coerceAtLeast(1)
 
 android {
@@ -36,6 +37,14 @@ android {
                 keyPassword = System.getenv("SIGNING_STORE_PASSWORD")
             }
         }
+    }
+
+    // github: the test build from GitHub releases, updates itself.
+    // play: the Google Play build; Play updates it (no self-update code or permission).
+    flavorDimensions += "store"
+    productFlavors {
+        create("github") { dimension = "store" }
+        create("play") { dimension = "store" }
     }
 
     buildTypes {
@@ -73,6 +82,8 @@ dependencies {
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
+    // reads the medicine name from a photo, on the phone (Google ML Kit, free, offline model inside the app)
+    implementation("com.google.mlkit:text-recognition:16.0.1")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")

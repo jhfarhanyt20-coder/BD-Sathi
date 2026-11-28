@@ -82,6 +82,44 @@ class ScheduleTest {
         assertEquals("Mother, it is time for Napa. 1 tablet. Before food.", L.speech("Mother", "Napa", "1 tablet", Food.BEFORE, false))
     }
 
+    @Test fun dosesBeforeAddingAreNotMissed() {
+        // added at 23:21, the 08:00 and 21:00 doses of that day were never due
+        val added = LocalDateTime.of(day, LocalTime.of(23, 21)).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val m = med().copy(createdAt = added)
+        val data = SathiData(profiles = listOf(Profile(1, "নিজে")), medicines = listOf(m))
+        val late = LocalDateTime.of(day, LocalTime.of(23, 50))
+        assertTrue(Schedule.day(data, 1, day, late).isEmpty())
+        assertTrue(Schedule.missed(data, 1, 7, late).isEmpty())
+        // the next day counts normally
+        assertEquals(2, Schedule.day(data, 1, day.plusDays(1), LocalDateTime.of(day.plusDays(1), LocalTime.of(7, 0))).size)
+    }
+
+    @Test fun firstRingIsTheSoonestSlot() {
+        assertEquals(LocalDateTime.of(day, nine), Schedule.firstRing(med(), LocalDateTime.of(day, LocalTime.of(10, 0))))
+    }
+
+    @Test fun newerVersions() {
+        assertTrue(com.bdcoder.sathi.update.isNewerVersion("0.1.10", "0.1.9"))
+        assertTrue(com.bdcoder.sathi.update.isNewerVersion("v0.2.0", "0.1.99"))
+        assertFalse(com.bdcoder.sathi.update.isNewerVersion("0.1.1", "0.1.1"))
+        assertFalse(com.bdcoder.sathi.update.isNewerVersion("0.1.0", "0.1.1"))
+    }
+
+    @Test fun nameFromPhotoText() {
+        val lines = listOf("Napa" to 90, "Paracetamol BP 500 mg" to 30, "Tablet" to 40, "Batch 2311" to 20,
+            "Beximco Pharmaceuticals Ltd" to 18, "MRP 12.00" to 15)
+        val names = com.bdcoder.sathi.data.NameReader.pick(lines)
+        assertEquals("Napa", names.first())
+        assertFalse(names.any { it.equals("Tablet", true) || it.startsWith("Batch") || it.startsWith("MRP") })
+        assertEquals("Seclo", com.bdcoder.sathi.data.NameReader.pick(listOf("SECLO" to 80, "20 mg" to 30)).first())
+    }
+
+    @Test fun profileVoiceIsSaved() {
+        val p = Profile(3, "আব্বু", "voice_3_1.m4a")
+        assertEquals(p, Profile.from(JSONObject(p.toJson().toString())))
+        assertNull(Profile.from(JSONObject(Profile(4, "আম্মু").toJson().toString())).voiceFile)
+    }
+
     @Test fun banglaTime() {
         assertEquals("সকাল ৮:০০", L.time(eight, true))
         assertEquals("রাত ৯:০০", L.time(nine, true))

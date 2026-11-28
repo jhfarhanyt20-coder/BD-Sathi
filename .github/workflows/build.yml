@@ -1,7 +1,8 @@
 name: Build BD Sathi
 
-# Pushes check that the app builds and its tests pass. A version tag (v1.2.3)
-# also makes the signed APK (for phones) and the AAB (for Google Play).
+# Pushes check that the app builds and its tests pass. A version tag (v0.1.1, v0.1.2 ...)
+# also makes the signed test APK (it updates itself from these releases), the
+# Google Play AAB and latest.json (what the test APK's updater reads).
 on:
   push:
     branches: [main]
@@ -42,7 +43,7 @@ jobs:
           echo "Building version $v"
 
       - name: Unit tests
-        run: ./gradlew :app:testDebugUnitTest --no-daemon
+        run: ./gradlew :app:testGithubDebugUnitTest --no-daemon
 
       - name: Signing key (from GitHub Secrets, never in the repository)
         if: startsWith(github.ref, 'refs/tags/v')
@@ -53,28 +54,46 @@ jobs:
           echo "$SIGNING_KEY_B64" | base64 -d > "$RUNNER_TEMP/release.p12"
           echo "SIGNING_STORE_FILE=$RUNNER_TEMP/release.p12" >> "$GITHUB_ENV"
 
-      - name: Build the signed APK and AAB
+      - name: Build the signed test APK and the Play AAB
         if: startsWith(github.ref, 'refs/tags/v')
         env:
           SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
           SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
         run: |
-          ./gradlew :app:assembleRelease :app:bundleRelease --no-daemon --stacktrace
+          ./gradlew :app:assembleGithubRelease :app:bundlePlayRelease --no-daemon --stacktrace
           mkdir -p out
-          cp app/build/outputs/apk/release/app-release.apk "out/BD-Sathi-${APP_VERSION}.apk"
-          cp app/build/outputs/bundle/release/app-release.aab "out/BD-Sathi-${APP_VERSION}.aab"
+          apk="out/BD-Sathi-${APP_VERSION}.apk"
+          cp app/build/outputs/apk/github/release/app-github-release.apk "$apk"
+          cp app/build/outputs/bundle/playRelease/app-play-release.aab "out/BD-Sathi-${APP_VERSION}-play.aab"
+          sha=$(sha256sum "$apk" | cut -d' ' -f1)
+          size=$(stat -c %s "$apk")
+          url="https://github.com/${GITHUB_REPOSITORY}/releases/download/v${APP_VERSION}/BD-Sathi-${APP_VERSION}.apk"
+          jq -n --arg v "$APP_VERSION" --arg u "$url" --argjson s "$size" --arg h "$sha" \
+            '{version: $v, url: $u, size: $s, sha256: $h}' > out/latest.json
+          cat out/latest.json
           rm -f "$SIGNING_STORE_FILE"
 
       - name: Build check (no key on branch pushes)
         if: "!startsWith(github.ref, 'refs/tags/v')"
-        run: ./gradlew :app:assembleDebug :app:lintDebug --no-daemon
+        run: ./gradlew :app:assembleGithubDebug :app:lintGithubDebug :app:lintPlayDebug --no-daemon
 
       - name: Publish the release
         if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          notes="BD Sathi ${APP_VERSION}. Install the APK on a phone, or upload the AAB to Google Play."
+          notes="BD Sathi ${APP_VERSION}. Install the APK on a phone (it updates itself). The -play.aab file is for Google Play."
           if [ -f "release-notes/v${APP_VERSION}.md" ]; then notes="$(cat "release-notes/v${APP_VERSION}.md")"; fi
-          gh release create "$GITHUB_REF_NAME" "out/BD-Sathi-${APP_VERSION}.apk" "out/BD-Sathi-${APP_VERSION}.aab" \
+          gh release create "$GITHUB_REF_NAME" "out/BD-Sathi-${APP_VERSION}.apk" "out/BD-Sathi-${APP_VERSION}-play.aab" out/latest.json \
             --title "BD Sathi ${APP_VERSION}" --verify-tag --latest --repo "$GITHUB_REPOSITORY" --notes "$notes"
+
+      - name: Check the release has the APK, AAB and latest.json
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          names=$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')
+          for n in "BD-Sathi-${APP_VERSION}.apk" "BD-Sathi-${APP_VERSION}-play.aab" latest.json; do
+            echo "$names" | grep -qx "$n" || { echo "::error::release is missing $n"; exit 1; }
+          done
+          echo "All assets present"

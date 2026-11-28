@@ -6,11 +6,22 @@ import java.time.LocalDate
 import java.time.LocalTime
 
 /** Who takes the medicine: "আব্বা", "আম্মা", "নিজে"... */
-data class Profile(val id: Long, val name: String) {
+data class Profile(
+    val id: Long,
+    val name: String,
+    /** a message recorded in a family member's own voice, played at the reminder */
+    val voiceFile: String? = null,
+) {
     fun toJson(): JSONObject = JSONObject().put("id", id).put("name", name)
+        .put("voiceFile", voiceFile ?: JSONObject.NULL)
 
     companion object {
-        fun from(o: JSONObject) = Profile(o.getLong("id"), o.optString("name"))
+        fun from(o: JSONObject) = Profile(o.getLong("id"), o.optString("name"),
+            o.optString("voiceFile").takeIf { it.isNotBlank() && !o.isNull("voiceFile") })
+
+        /** ready-made names, so nobody has to type */
+        val RELATIONS = listOf("আব্বু", "আম্মু", "দাদা", "দাদি", "নানা", "নানি", "চাচা", "চাচি",
+            "মামা", "মামি", "ফুফু", "খালা", "ভাই", "বোন", "ভাইয়া", "আপু")
     }
 }
 
@@ -35,6 +46,10 @@ data class Medicine(
     val active: Boolean = true,
     /** the "buy soon" note was already shown for the current stock */
     val lowStockWarned: Boolean = false,
+    /** photo of the medicine strip or box (file name in the app's photos folder) */
+    val photo: String? = null,
+    /** when it was added (epoch ms); doses before that are not "missed" */
+    val createdAt: Long = 0,
 ) {
     /** last day of the course, or null when it has no end */
     val endDate: LocalDate? get() = if (days > 0) startDate.plusDays(days - 1L) else null
@@ -52,6 +67,7 @@ data class Medicine(
         .put("food", food.name).put("startDate", startDate.toString()).put("days", days)
         .put("stock", stock ?: JSONObject.NULL).put("perTake", perTake).put("active", active)
         .put("lowStockWarned", lowStockWarned)
+        .put("photo", photo ?: JSONObject.NULL).put("createdAt", createdAt)
 
     companion object {
         fun from(o: JSONObject): Medicine {
@@ -71,6 +87,8 @@ data class Medicine(
                 perTake = o.optInt("perTake", 1).coerceAtLeast(1),
                 active = o.optBoolean("active", true),
                 lowStockWarned = o.optBoolean("lowStockWarned"),
+                photo = o.optString("photo").takeIf { it.isNotBlank() && !o.isNull("photo") },
+                createdAt = o.optLong("createdAt"),
             )
         }
     }

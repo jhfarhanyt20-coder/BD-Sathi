@@ -33,6 +33,10 @@ import androidx.compose.ui.unit.sp
 import com.bdcoder.sathi.L
 import com.bdcoder.sathi.data.SathiData
 import com.bdcoder.sathi.reminder.Schedule
+import com.bdcoder.sathi.update.UpdateState
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.launch
 import java.time.LocalDateTime
 
 /**
@@ -43,6 +47,10 @@ enum class Category { MEDICINE }
 
 @Composable
 fun HomeScreen(data: SathiData, open: (Category) -> Unit, settings: () -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val update by com.bdcoder.sathi.update.Updater.state.collectAsStateWithLifecycle()
+    val alarmsReady = com.bdcoder.sathi.reminder.Notifier.allowed(context) && com.bdcoder.sathi.reminder.Alarms.canRingOnTime(context)
     val now = LocalDateTime.now()
     val due = data.profiles.sumOf { p ->
         Schedule.day(data, p.id, now.toLocalDate(), now).count { it.state == Schedule.State.DUE || it.state == Schedule.State.LATER }
@@ -54,6 +62,22 @@ fun HomeScreen(data: SathiData, open: (Category) -> Unit, settings: () -> Unit) 
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Text(L.t("আপনার প্রতিদিনের সাথী", "Your everyday helper"), color = C.muted, fontSize = 17.sp)
+            if (update is UpdateState.Available || update is UpdateState.Ready || update is UpdateState.Downloading) {
+                Card(Modifier.fillMaxWidth(), color = C.greenSoft) {
+                    UpdateLine(update)
+                    if (update !is UpdateState.Downloading) {
+                        SmallButton(L.t("এখনই আপডেট করুন", "Update now"), C.green) {
+                            scope.launch { com.bdcoder.sathi.update.Updater.installNow(context) }
+                        }
+                    }
+                }
+            }
+            if (!alarmsReady) {
+                Card(Modifier.fillMaxWidth(), color = C.amberSoft, onClick = settings) {
+                    Text(L.t("⚠ এলার্ম পুরোপুরি চালু নেই", "⚠ Alarms are not fully on"), color = C.text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                    Text(L.t("ঠিক করতে এখানে চাপুন", "Tap here to fix"), color = C.muted, fontSize = 15.sp)
+                }
+            }
             CategoryCard(
                 icon = Icons.Filled.Medication, color = C.green,
                 title = L.t("ওষুধ", "Medicine"),
