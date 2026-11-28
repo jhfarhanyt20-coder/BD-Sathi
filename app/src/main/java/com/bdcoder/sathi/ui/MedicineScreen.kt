@@ -1,0 +1,204 @@
+package com.bdcoder.sathi.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.bdcoder.sathi.L
+import com.bdcoder.sathi.data.DoseStatus
+import com.bdcoder.sathi.data.Profile
+import com.bdcoder.sathi.data.SathiData
+import com.bdcoder.sathi.data.Store
+import com.bdcoder.sathi.reminder.Doses
+import com.bdcoder.sathi.reminder.Schedule
+import java.time.LocalDateTime
+
+@Composable
+fun MedicineScreen(
+    data: SathiData,
+    profileId: Long,
+    selectProfile: (Long) -> Unit,
+    back: () -> Unit,
+    add: () -> Unit,
+    edit: (Long) -> Unit,
+    history: () -> Unit,
+) {
+    val context = LocalContext.current
+    val now = LocalDateTime.now()
+    val today = now.toLocalDate()
+    val doses = Schedule.day(data, profileId, today, now)
+    val missedWeek = Schedule.missed(data, profileId, 7, now).size
+    var newProfile by remember { mutableStateOf(false) }
+
+    Box(Modifier.fillMaxSize().background(C.bg)) {
+        Column(Modifier.fillMaxSize()) {
+            TopBar(L.t("ওষুধ", "Medicine"), onBack = back) {
+                IconButton(onClick = history) { Icon(Icons.Filled.History, contentDescription = L.t("ইতিহাস", "History"), tint = C.muted) }
+            }
+            // whose medicines
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                data.profiles.forEach { p ->
+                    val on = p.id == profileId
+                    Text(p.name, color = if (on) androidx.compose.ui.graphics.Color.White else C.text, fontSize = 17.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.clip(RoundedCornerShape(50)).background(if (on) C.green else C.card)
+                            .clickable { selectProfile(p.id) }.padding(horizontal = 16.dp, vertical = 9.dp))
+                }
+                Text("+ " + L.t("মানুষ যোগ", "Add person"), color = C.green, fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.clip(RoundedCornerShape(50)).background(C.card)
+                        .clickable { newProfile = true }.padding(horizontal = 16.dp, vertical = 9.dp))
+            }
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(L.t("আজকের ওষুধ", "Today"), color = C.text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                if (doses.isEmpty()) {
+                    Card(Modifier.fillMaxWidth()) {
+                        Text(L.t("আজ কোনো ওষুধ নেই। নিচের বাটন দিয়ে ওষুধ যোগ করুন।",
+                            "No medicine today. Add one with the button below."), color = C.muted, fontSize = 17.sp)
+                    }
+                }
+                doses.forEach { d -> DoseRow(d,
+                    taken = { Doses.mark(context, d.medicine.id, today, d.time, DoseStatus.TAKEN) },
+                    skip = { Doses.mark(context, d.medicine.id, today, d.time, DoseStatus.SKIPPED) },
+                    undo = { Doses.unmark(d.medicine.id, today, d.time) })
+                }
+                if (missedWeek > 0) {
+                    Card(Modifier.fillMaxWidth(), color = C.redSoft, onClick = history) {
+                        Text(L.t("গত ৭ দিনে ${L.digits(missedWeek.toString())} বার ওষুধ খাওয়া হয়নি", "$missedWeek doses missed in the last 7 days"),
+                            color = C.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                        Text(L.t("দেখতে চাপুন", "Tap to see"), color = C.muted, fontSize = 15.sp)
+                    }
+                }
+                val mine = data.medicines.filter { it.profileId == profileId }
+                if (mine.isNotEmpty()) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(L.t("সব ওষুধ", "All medicines"), color = C.text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                    mine.forEach { m ->
+                        Card(Modifier.fillMaxWidth(), onClick = { edit(m.id) }) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(m.name, color = C.text, fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
+                                    Text(m.times.joinToString(", ") { L.time(it) }, color = C.muted, fontSize = 15.sp)
+                                    if (!m.runsOn(today) && m.endDate != null && today.isAfter(m.endDate)) {
+                                        Text(L.t("কোর্স শেষ", "Course finished"), color = C.muted, fontSize = 14.sp)
+                                    }
+                                }
+                                m.stock?.let { s ->
+                                    if (m.lowStock) Pill(L.t("${L.digits(s.toString())} টা বাকি", "$s left"), C.text, C.amberSoft)
+                                    else Pill(L.t("${L.digits(s.toString())} টা", "$s left"), C.muted, C.cardHigh)
+                                }
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(90.dp))
+            }
+        }
+        ExtendedFloatingActionButton(
+            onClick = add, containerColor = C.green, contentColor = androidx.compose.ui.graphics.Color.White,
+            icon = { Icon(Icons.Filled.Add, contentDescription = null) },
+            text = { Text(L.t("ওষুধ যোগ করুন", "Add medicine"), fontSize = 18.sp) },
+            modifier = Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(20.dp),
+        )
+    }
+
+    if (newProfile) {
+        var name by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { newProfile = false },
+            title = { Text(L.t("কার ওষুধ?", "Whose medicine?")) },
+            text = {
+                Column {
+                    Text(L.t("যেমন: আব্বা, আম্মা, দাদু", "For example: Father, Mother"), color = C.muted)
+                    OutlinedTextField(value = name, onValueChange = { name = it.take(30) }, singleLine = true)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val n = name.trim()
+                    if (n.isNotEmpty()) {
+                        val id = Store.newId()
+                        Store.update { it.copy(profiles = it.profiles + Profile(id, n)) }
+                        selectProfile(id)
+                    }
+                    newProfile = false
+                }) { Text(L.t("যোগ করুন", "Add")) }
+            },
+            dismissButton = { TextButton(onClick = { newProfile = false }) { Text(L.t("বাতিল", "Cancel")) } },
+        )
+    }
+}
+
+@Composable
+private fun DoseRow(d: Schedule.Dose, taken: () -> Unit, skip: () -> Unit, undo: () -> Unit) {
+    val color = when (d.state) {
+        Schedule.State.DONE -> C.green
+        Schedule.State.SKIPPED -> C.muted
+        Schedule.State.MISSED -> C.red
+        Schedule.State.DUE -> C.amber
+        Schedule.State.LATER -> C.blue
+    }
+    Card(Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Dot(color)
+            Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                Text(L.time(d.time), color = C.muted, fontSize = 15.sp)
+                Text(d.medicine.name, color = C.text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                val detail = listOf(d.medicine.dose, L.food(d.medicine.food)).filter { it.isNotBlank() }.joinToString(" · ")
+                if (detail.isNotBlank()) Text(detail, color = C.muted, fontSize = 15.sp)
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            when (d.state) {
+                Schedule.State.DONE -> {
+                    Pill(L.t("খাওয়া হয়েছে", "Taken"), C.text, C.greenSoft)
+                    TextButton(onClick = undo) { Text(L.t("ভুল হয়েছে", "Undo"), color = C.muted) }
+                }
+                Schedule.State.SKIPPED -> {
+                    Pill(L.t("বাদ দেওয়া", "Skipped"), C.muted, C.cardHigh)
+                    TextButton(onClick = undo) { Text(L.t("ভুল হয়েছে", "Undo"), color = C.muted) }
+                }
+                else -> {
+                    if (d.state == Schedule.State.MISSED) Pill(L.t("মিস হয়েছে", "Missed"), C.text, C.redSoft)
+                    SmallButton(L.t("খেয়েছি", "Taken"), C.green, taken)
+                    TextButton(onClick = skip) { Text(L.t("বাদ দিন", "Skip"), color = C.muted) }
+                }
+            }
+        }
+    }
+}

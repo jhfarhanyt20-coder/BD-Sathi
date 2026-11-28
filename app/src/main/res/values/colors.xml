@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- solid colours only -->
+    <color name="sathi_bg">#FF0F1412</color>
+    <color name="sathi_icon_bg">#FF16A34A</color>
+</resources>

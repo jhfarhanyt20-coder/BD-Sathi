@@ -1,0 +1,80 @@
+name: Build BD Sathi
+
+# Pushes check that the app builds and its tests pass. A version tag (v1.2.3)
+# also makes the signed APK (for phones) and the AAB (for Google Play).
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Version
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then v="${GITHUB_REF_NAME#v}"; else v="0.0.${GITHUB_RUN_NUMBER}"; fi
+          echo "APP_VERSION=$v" >> "$GITHUB_ENV"
+          echo "Building version $v"
+
+      - name: Unit tests
+        run: ./gradlew :app:testDebugUnitTest --no-daemon
+
+      - name: Signing key (from GitHub Secrets, never in the repository)
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          SIGNING_KEY_B64: ${{ secrets.SIGNING_KEY_B64 }}
+        run: |
+          if [ -z "$SIGNING_KEY_B64" ]; then echo "::error::SIGNING_KEY_B64 secret is missing"; exit 1; fi
+          echo "$SIGNING_KEY_B64" | base64 -d > "$RUNNER_TEMP/release.p12"
+          echo "SIGNING_STORE_FILE=$RUNNER_TEMP/release.p12" >> "$GITHUB_ENV"
+
+      - name: Build the signed APK and AAB
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+        run: |
+          ./gradlew :app:assembleRelease :app:bundleRelease --no-daemon --stacktrace
+          mkdir -p out
+          cp app/build/outputs/apk/release/app-release.apk "out/BD-Sathi-${APP_VERSION}.apk"
+          cp app/build/outputs/bundle/release/app-release.aab "out/BD-Sathi-${APP_VERSION}.aab"
+          rm -f "$SIGNING_STORE_FILE"
+
+      - name: Build check (no key on branch pushes)
+        if: "!startsWith(github.ref, 'refs/tags/v')"
+        run: ./gradlew :app:assembleDebug :app:lintDebug --no-daemon
+
+      - name: Publish the release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          notes="BD Sathi ${APP_VERSION}. Install the APK on a phone, or upload the AAB to Google Play."
+          if [ -f "release-notes/v${APP_VERSION}.md" ]; then notes="$(cat "release-notes/v${APP_VERSION}.md")"; fi
+          gh release create "$GITHUB_REF_NAME" "out/BD-Sathi-${APP_VERSION}.apk" "out/BD-Sathi-${APP_VERSION}.aab" \
+            --title "BD Sathi ${APP_VERSION}" --verify-tag --latest --repo "$GITHUB_REPOSITORY" --notes "$notes"
