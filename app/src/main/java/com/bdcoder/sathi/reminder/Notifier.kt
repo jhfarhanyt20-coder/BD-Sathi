@@ -26,6 +26,12 @@ import java.time.LocalTime
 object Notifier {
     /** v2: alarm sound and lock-screen display (a channel's sound cannot change later) */
     const val CH_DOSE = "dose_alarm_v2"
+    /**
+     * Same as CH_DOSE but without its own sound, used while the ringing job plays the tone.
+     * It must stay a normal high-priority alert: a "silent" notification never opens the
+     * full-screen alarm page over the lock screen.
+     */
+    const val CH_DOSE_RINGING = "dose_ringing_v1"
     const val CH_STOCK = "stock"
     const val CH_SPEAKING = "speaking"
     /** the small "speaking" note of the voice job (dose notes have their own ids) */
@@ -42,6 +48,15 @@ object Notifier {
             L.t("ওষুধের সময়", "Medicine time"), NotificationManager.IMPORTANCE_HIGH).apply {
             description = L.t("ওষুধ খাওয়ার সময় হলে জানায়", "Rings when a medicine is due")
             setSound(sound, alarm)
+            enableVibration(true)
+            vibrationPattern = longArrayOf(0, 500, 300, 500, 300, 500)
+            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+            setBypassDnd(true)
+        })
+        nm.createNotificationChannel(NotificationChannel(CH_DOSE_RINGING,
+            L.t("ওষুধের সময় (এলার্ম চলাকালীন)", "Medicine time (while ringing)"), NotificationManager.IMPORTANCE_HIGH).apply {
+            description = L.t("এলার্মের সুর অ্যাপ নিজে বাজায়, তাই এই নোটের নিজের শব্দ নেই", "The app plays the alarm tone itself")
+            setSound(null, null)
             enableVibration(true)
             vibrationPattern = longArrayOf(0, 500, 300, 500, 300, 500)
             lockscreenVisibility = Notification.VISIBILITY_PUBLIC
@@ -99,7 +114,7 @@ object Notifier {
         val who = if (person == "নিজে") "" else "$person · "
         val detail = listOf(med.dose, L.food(med.food)).filter { it.isNotBlank() }.joinToString(" · ")
         val photo = Photos.load(context, med.photo, 900)
-        val b = NotificationCompat.Builder(context, CH_DOSE)
+        val b = NotificationCompat.Builder(context, if (silent) CH_DOSE_RINGING else CH_DOSE)
             .setSmallIcon(R.drawable.ic_stat_pill)
             .setColor(0xFF16A34A.toInt())
             .setContentTitle("$who${med.name} · ${L.time(time)}")
@@ -114,7 +129,6 @@ object Notifier {
             .addAction(0, L.t("খেয়েছি", "Taken"), action(context, ActionReceiver.TAKEN, med.id, time, date, id * 4 + 1))
             .addAction(0, L.t("১০ মিনিট পরে", "In 10 min"), action(context, ActionReceiver.SNOOZE, med.id, time, date, id * 4 + 2))
             .addAction(0, L.t("বাদ দিন", "Skip"), action(context, ActionReceiver.SKIP, med.id, time, date, id * 4 + 3))
-        if (silent) b.setSilent(true)
         if (photo != null) {
             b.setLargeIcon(photo)
             b.setStyle(NotificationCompat.BigPictureStyle().bigPicture(photo).setSummaryText(detail))

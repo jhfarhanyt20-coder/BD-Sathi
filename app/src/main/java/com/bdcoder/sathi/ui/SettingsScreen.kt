@@ -144,6 +144,18 @@ fun SettingsScreen(data: SathiData, back: () -> Unit, askNotifications: () -> Un
                     openFirst(context, listOf(Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:${context.packageName}"))))
                 }
             }
+            val lockOk = remember(refresh) { com.bdcoder.sathi.PhoneMaker.lockScreenAllowed(context) }
+            if (lockOk != true) {
+                // Xiaomi/Redmi/Oppo/Vivo: their own "Show on Lock screen" permission
+                Card(Modifier.fillMaxWidth(), color = C.amberSoft) {
+                    Text(L.t("লক স্ক্রিনের উপরে ছবিসহ এলার্ম", "Alarm with photo over the lock screen"),
+                        color = C.text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                    Text(L.t("এই ফোনে \"Show on Lock screen\" (লক স্ক্রিনে দেখান) আর \"Display pop-up windows while running in the background\" দুটোই চালু করুন। না হলে ছবির পেজ লক খোলার পরে দেখা যায়।",
+                        "On this phone turn on both \"Show on Lock screen\" and \"Display pop-up windows while running in the background\". Otherwise the photo page only appears after unlocking."),
+                        color = C.muted, fontSize = 15.sp)
+                    SmallButton(L.t("চালু করুন", "Turn on"), C.green) { com.bdcoder.sathi.PhoneMaker.openLockScreenSettings(context) }
+                }
+            }
             Status(L.t("ব্যাটারি সেভার থেকে মুক্ত", "Not stopped by battery saver"), battery,
                 L.t("ব্যাটারি সেটিংসে BD সাথীকে \"No restrictions\" দিন", "Set BD Sathi to \"No restrictions\" in battery settings")) {
                 openFirst(context, listOf(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS),
