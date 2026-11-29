@@ -92,7 +92,8 @@ object Notifier {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
 
     /** The dose notification: photo, name, time and the three buttons. */
-    fun build(context: Context, med: Medicine, person: String, time: LocalTime, date: String, test: Boolean = false): Notification {
+    fun build(context: Context, med: Medicine, person: String, time: LocalTime, date: String, test: Boolean = false,
+              silent: Boolean = false): Notification {
         val id = doseId(med.id, time)
         val page = alarmPage(context, med.id, time, date, test)
         val who = if (person == "নিজে") "" else "$person · "
@@ -113,6 +114,7 @@ object Notifier {
             .addAction(0, L.t("খেয়েছি", "Taken"), action(context, ActionReceiver.TAKEN, med.id, time, date, id * 4 + 1))
             .addAction(0, L.t("১০ মিনিট পরে", "In 10 min"), action(context, ActionReceiver.SNOOZE, med.id, time, date, id * 4 + 2))
             .addAction(0, L.t("বাদ দিন", "Skip"), action(context, ActionReceiver.SKIP, med.id, time, date, id * 4 + 3))
+        if (silent) b.setSilent(true)
         if (photo != null) {
             b.setLargeIcon(photo)
             b.setStyle(NotificationCompat.BigPictureStyle().bigPicture(photo).setSummaryText(detail))
@@ -126,8 +128,9 @@ object Notifier {
         runCatching { NotificationManagerCompat.from(context).notify(id, n) }
     }
 
-    fun dose(context: Context, med: Medicine, person: String, time: LocalTime, date: String, test: Boolean = false) =
-        show(context, doseId(med.id, time), build(context, med, person, time, date, test))
+    fun dose(context: Context, med: Medicine, person: String, time: LocalTime, date: String, test: Boolean = false,
+             silent: Boolean = false) =
+        show(context, doseId(med.id, time), build(context, med, person, time, date, test, silent))
 
     fun lowStock(context: Context, med: Medicine, person: String) {
         val left = L.digits((med.stock ?: 0).toString())

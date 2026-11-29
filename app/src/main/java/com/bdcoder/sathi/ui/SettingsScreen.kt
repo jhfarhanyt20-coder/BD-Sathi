@@ -160,6 +160,23 @@ fun SettingsScreen(data: SathiData, back: () -> Unit, askNotifications: () -> Un
                 }
             }
 
+            val crash = remember(refresh) { com.bdcoder.sathi.CrashLog.last(context) }
+            var crashGone by remember { mutableStateOf(false) }
+            if (crash != null && !crashGone) {
+                Card(Modifier.fillMaxWidth(), color = C.redSoft) {
+                    Text(L.t("অ্যাপ আগে একবার বন্ধ হয়ে গিয়েছিল", "The app stopped once"), color = C.text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                    Text(L.t("রিপোর্টটা পাঠালে সমস্যাটা ঠিক করা যাবে। এতে শুধু অ্যাপের ভেতরের তথ্য আছে, আপনার ওষুধের তথ্য নেই।",
+                        "Sending the report helps fix it. It only has technical details, none of your medicines."),
+                        color = C.muted, fontSize = 15.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SmallButton(L.t("রিপোর্ট পাঠান", "Send report"), C.green) { com.bdcoder.sathi.CrashLog.share(context, crash) }
+                        androidx.compose.material3.TextButton(onClick = { com.bdcoder.sathi.CrashLog.clear(context); crashGone = true }) {
+                            Text(L.t("মুছুন", "Delete"), color = C.muted)
+                        }
+                    }
+                }
+            }
+
             if (Updater.enabled) {
                 Card(Modifier.fillMaxWidth()) {
                     Text(L.t("আপডেট", "Updates"), color = C.text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)

@@ -49,6 +49,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
+import kotlinx.coroutines.launch
 import com.bdcoder.sathi.L
 import com.bdcoder.sathi.data.Food
 import com.bdcoder.sathi.data.Medicine
@@ -99,7 +100,12 @@ fun EditMedicineScreen(data: SathiData, medicineId: Long?, profileId: Long, done
     var perTake by rememberSaveable { mutableStateOf((old?.perTake ?: 1).toString()) }
     var owner by rememberSaveable { mutableStateOf(old?.profileId ?: profileId) }
     var photo by rememberSaveable { mutableStateOf(old?.photo) }
-    val photoBitmap = remember(photo) { Photos.load(context, photo) }
+    // the photo is loaded in the background, never on the screen thread
+    val photoBitmap by androidx.compose.runtime.produceState<android.graphics.Bitmap?>(null, photo) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { Photos.load(context, photo) }
+    }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var working by remember { mutableStateOf(false) }
     var restart by rememberSaveable { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -108,19 +114,30 @@ fun EditMedicineScreen(data: SathiData, medicineId: Long?, profileId: Long, done
     var reading by remember { mutableStateOf(false) }
 
     fun usePicture(uri: Uri?) {
-        if (uri == null) return
-        val saved = Photos.save(context, uri, old?.id ?: 0) ?: run {
-            Toast.makeText(context, L.t("ছবিটা নেওয়া গেল না", "Could not use that picture"), Toast.LENGTH_SHORT).show()
-            return
-        }
-        if (photo != old?.photo) Photos.delete(context, photo) // an unsaved earlier pick
-        photo = saved
-        // read the name printed on the strip
-        reading = true
-        NameReader.read(context, saved) { found ->
-            reading = false
-            suggestions = found
-            if (name.isBlank() && found.isNotEmpty()) name = found.first()
+        if (uri == null || working) return
+        working = true
+        scope.launch {
+            // big camera photos take a few seconds to shrink: do it in the background
+            val saved = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                Photos.save(context, uri, old?.id ?: 0)
+            }
+            working = false
+            if (saved == null) {
+                Toast.makeText(context, L.t("ছবিটা নেওয়া গেল না, আবার চেষ্টা করুন", "Could not use that picture, try again"),
+                    Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            if (photo != old?.photo) Photos.delete(context, photo) // an unsaved earlier pick
+            photo = saved
+            // read the name printed on the strip
+            reading = true
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                NameReader.read(context, saved) { found ->
+                    reading = false
+                    suggestions = found
+                    if (name.isBlank() && found.isNotEmpty()) name = found.first()
+                }
+            }
         }
     }
 
@@ -176,14 +193,15 @@ fun EditMedicineScreen(data: SathiData, medicineId: Long?, profileId: Long, done
             }
 
             Label(L.t("ওষুধের ছবি (পাতা বা বাক্সের) - ছবি দিলে নাম নিজেই বসে যাবে", "Photo of the strip or box - the name fills in by itself"))
-            if (photoBitmap != null) {
-                Image(photoBitmap!!.asImageBitmap(), contentDescription = name, contentScale = ContentScale.Crop,
+            val shownPhoto = photoBitmap
+            if (shownPhoto != null) {
+                Image(shownPhoto.asImageBitmap(), contentDescription = name, contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxWidth().height(190.dp).clip(RoundedCornerShape(16.dp)))
             }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 SmallButton("📷 " + L.t("ছবি তুলুন", "Take photo"), C.green) { runCatching { camera.launch(cameraUri) } }
                 SmallButton("🖼 " + L.t("গ্যালারি", "Gallery"), C.cardHigh) {
-                    gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    runCatching { gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
                 }
                 if (photo != null) TextButton(onClick = { photo = null }) {
                     Text(L.t("সরান", "Remove"), color = C.muted)
@@ -193,6 +211,7 @@ fun EditMedicineScreen(data: SathiData, medicineId: Long?, profileId: Long, done
             Label(L.t("ওষুধের নাম", "Medicine name"))
             OutlinedTextField(name, { name = it.take(60) }, singleLine = true, modifier = Modifier.fillMaxWidth(),
                 placeholder = { Text(L.t("যেমন: নাপা", "e.g. Napa")) })
+            if (working) Text(L.t("ছবি তৈরি হচ্ছে...", "Preparing the photo..."), color = C.muted, fontSize = 15.sp)
             if (reading) Text(L.t("ছবি থেকে নাম পড়ছে...", "Reading the name from the photo..."), color = C.muted, fontSize = 15.sp)
             if (suggestions.isNotEmpty()) {
                 Text(L.t("ছবিতে পাওয়া নাম (চাপ দিয়ে বেছে নিন):", "Names found in the photo (tap one):"), color = C.muted, fontSize = 15.sp)

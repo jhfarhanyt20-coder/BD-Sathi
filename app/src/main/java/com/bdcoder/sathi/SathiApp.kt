@@ -8,6 +8,7 @@ import com.bdcoder.sathi.reminder.Notifier
 class SathiApp : Application() {
     override fun onCreate() {
         super.onCreate()
+        CrashLog.install(this)
         Store.init(this)
         Notifier.channels(this)
         Alarms.rescheduleAll(this)

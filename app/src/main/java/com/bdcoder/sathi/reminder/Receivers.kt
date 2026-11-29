@@ -40,6 +40,7 @@ object Doses {
         }
         Notifier.clear(context, medId, time)
         Alarms.stopRepeats(context, medId, time)
+        ReminderService.answered(medId, time)
         if (warn) data.medicine(medId)?.let { Notifier.lowStock(context, it, data.profile(it.profileId)?.name ?: "") }
     }
 
@@ -108,13 +109,14 @@ class ReminderReceiver : BroadcastReceiver() {
         // already marked (for example from the app before the alarm)
         if (data.log(med.id, day, time) != null) return
         val person = data.profile(med.profileId)?.name ?: ""
-        // every dose has its own notification, so 3 medicines at 8:00 show 3 notes
-        Notifier.dose(context, med, person, time, date)
         // nobody answers: ring again later (stops as soon as it is marked)
         if (repeat < Alarms.REPEATS) Alarms.again(context, med.id, time, date, repeat + 1)
-        if (!data.voiceOn) return
-        // the voice (own recording, then the medicine name) plays in a short foreground job
-        if (ReminderService.start(context, med.id, time)) return
+        // the ringing job: screen on, alarm tone + voice, 4 rounds until answered
+        val ringing = ReminderService.start(context, med.id, time, date)
+        // every dose has its own notification, so 3 medicines at 8:00 show 3 notes;
+        // it is silent when the ringing job makes the sound
+        Notifier.dose(context, med, person, time, date, silent = ringing)
+        if (ringing || !data.voiceOn) return
         val pending = goAsync()
         val text = L.speech(person, med.name, med.dose, med.food, data.bangla)
         val timeout = android.os.Handler(android.os.Looper.getMainLooper())
@@ -131,8 +133,10 @@ private fun test(context: Context, intent: Intent) {
     val time = runCatching { LocalTime.parse(intent.getStringExtra(Alarms.EXTRA_TIME)) }.getOrNull() ?: LocalTime.now()
     val sample = Medicine(id = 0, profileId = -1, name = L.t("পরীক্ষার ওষুধ", "Test medicine"),
         dose = L.t("১টা", "1 tablet"), times = listOf(time), food = Food.AFTER, startDate = LocalDate.now())
-    Notifier.dose(context, sample, "", time, LocalDate.now().toString(), test = true)
-    if (data.voiceOn) {
+    // rung by the same job as a real reminder: screen on, tone and voice, 4 rounds
+    val ringing = ReminderService.start(context, 0, time, LocalDate.now().toString())
+    Notifier.dose(context, sample, "", time, LocalDate.now().toString(), test = true, silent = ringing)
+    if (!ringing && data.voiceOn) {
         val text = L.speech("", sample.name, sample.dose, sample.food, data.bangla)
         Voice.say(context, text, data.bangla, data.speechRate)
     }
@@ -151,11 +155,12 @@ class ActionReceiver : BroadcastReceiver() {
         val time = runCatching { LocalTime.parse(intent.getStringExtra(Alarms.EXTRA_TIME)) }.getOrNull() ?: return
         val dateText = intent.getStringExtra(Alarms.EXTRA_DATE) ?: LocalDate.now().toString()
         val date = runCatching { LocalDate.parse(dateText) }.getOrDefault(LocalDate.now())
-        if (medId <= 0) { Notifier.clear(context, medId, time); return } // the test note
+        if (medId <= 0) { ReminderService.answered(0, time); Notifier.clear(context, medId, time); return } // the test note
         when (intent.action) {
             TAKEN -> Doses.mark(context, medId, date, time, DoseStatus.TAKEN)
             SKIP -> Doses.mark(context, medId, date, time, DoseStatus.SKIPPED)
             SNOOZE -> {
+                ReminderService.answered(medId, time)
                 Notifier.clear(context, medId, time)
                 Alarms.stopRepeats(context, medId, time)
                 Alarms.snooze(context, medId, time, dateText)

@@ -19,17 +19,26 @@ object Photos {
     /** A temporary file the camera writes into. */
     fun cameraTarget(context: Context): File = File(dir(context), "camera.jpg")
 
-    /** Copies a picked or taken picture into the app, turned upright and at most 1200 px. */
+    /**
+     * Copies a picked or taken picture into the app, turned upright and at most about 1200 px.
+     * Slow on big camera photos: always call it off the main thread. The file is read as a
+     * stream (never whole into memory), so even a 50 MP photo works on a phone with little RAM.
+     */
     fun save(context: Context, source: Uri, id: Long): String? = runCatching {
-        val bytes = context.contentResolver.openInputStream(source)?.use { it.readBytes() } ?: return null
+        val cr = context.contentResolver
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        cr.openInputStream(source)?.use { BitmapFactory.decodeStream(it, null, bounds) } ?: return null
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
         var sample = 1
         while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= 1200) sample *= 2
-        var bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size,
-            BitmapFactory.Options().apply { inSampleSize = sample }) ?: return null
+        var bmp = cr.openInputStream(source)?.use {
+            BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
+        } ?: return null
         val rotation = runCatching {
-            when (ExifInterface(bytes.inputStream()).getAttributeInt(ExifInterface.TAG_ORIENTATION, 1)) {
+            val orientation = cr.openInputStream(source)?.use {
+                ExifInterface(it).getAttributeInt(ExifInterface.TAG_ORIENTATION, 1)
+            } ?: 1
+            when (orientation) {
                 ExifInterface.ORIENTATION_ROTATE_90 -> 90f
                 ExifInterface.ORIENTATION_ROTATE_180 -> 180f
                 ExifInterface.ORIENTATION_ROTATE_270 -> 270f
@@ -41,8 +50,9 @@ object Photos {
         }
         val name = "med_${id}_${System.currentTimeMillis()}.jpg"
         file(context, name).outputStream().use { bmp.compress(Bitmap.CompressFormat.JPEG, 85, it) }
+        bmp.recycle()
         name
-    }.getOrNull()
+    }.getOrNull() // also catches running out of memory: the user simply picks again
 
     fun load(context: Context, name: String?, maxSide: Int = 600): Bitmap? {
         if (name.isNullOrBlank()) return null

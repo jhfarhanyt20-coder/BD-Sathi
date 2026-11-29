@@ -38,15 +38,29 @@ object NameReader {
             .distinctBy { it.lowercase() }
             .take(max)
 
+    /**
+     * Call off the main thread: loading the photo and the reader takes a moment.
+     * [result] always arrives on the main thread, and a failure never crashes the app.
+     */
     fun read(context: Context, photo: String, result: (List<String>) -> Unit) {
-        val bmp = Photos.load(context, photo, 1600) ?: return result(emptyList())
-        val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
-        recognizer.process(InputImage.fromBitmap(bmp, 0))
-            .addOnSuccessListener { text ->
-                val lines = text.textBlocks.flatMap { b -> b.lines.map { it.text to (it.boundingBox?.height() ?: 0) } }
-                result(pick(lines))
+        val main = android.os.Handler(android.os.Looper.getMainLooper())
+        try {
+            val bmp = Photos.load(context, photo, 1600)
+            if (bmp == null) {
+                main.post { result(emptyList()) }
+                return
             }
-            .addOnFailureListener { result(emptyList()) }
-            .addOnCompleteListener { runCatching { recognizer.close() } }
+            val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+            recognizer.process(InputImage.fromBitmap(bmp, 0))
+                .addOnSuccessListener { text ->
+                    val lines = text.textBlocks.flatMap { b -> b.lines.map { it.text to (it.boundingBox?.height() ?: 0) } }
+                    result(runCatching { pick(lines) }.getOrDefault(emptyList()))
+                }
+                .addOnFailureListener { result(emptyList()) }
+                .addOnCompleteListener { runCatching { recognizer.close() } }
+        } catch (_: Throwable) {
+            // the name reader is only a help, never a reason to crash
+            main.post { result(emptyList()) }
+        }
     }
 }

@@ -148,7 +148,8 @@ class AlarmActivity : ComponentActivity() {
                         Spacer(Modifier.height(40.dp))
                         Text(L.t("পরীক্ষা সফল! ঠিক সময়ে এভাবেই মনে করাবে।", "Test worked! Reminders will look like this."),
                             color = C.text, fontSize = 24.sp, textAlign = TextAlign.Center, fontWeight = FontWeight.Bold)
-                        BigButton(L.t("ঠিক আছে", "OK"), C.green) {
+                        BigButton(L.t("ঠিক আছে, থামাও", "OK, stop"), C.green) {
+                            com.bdcoder.sathi.reminder.ReminderService.stopTest()
                             Notifier.clear(this@AlarmActivity, 0, LocalTime.now())
                             finish()
                         }
@@ -170,7 +171,9 @@ class AlarmActivity : ComponentActivity() {
         val data = Store.current
         val med = due.med
         val person = data.profile(med.profileId)?.name ?: ""
-        val photo = remember(med.photo) { Photos.load(context, med.photo, 1200) }
+        val photo by androidx.compose.runtime.produceState<android.graphics.Bitmap?>(null, med.photo) {
+            value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { Photos.load(context, med.photo, 1200) }
+        }
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(C.card).padding(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(L.time(due.time), color = C.muted, fontSize = 20.sp)
@@ -178,8 +181,9 @@ class AlarmActivity : ComponentActivity() {
             Text(med.name, color = C.text, fontSize = 36.sp, fontWeight = FontWeight.Black, textAlign = TextAlign.Center)
             val detail = listOf(med.dose, L.food(med.food)).filter { it.isNotBlank() }.joinToString(" · ")
             if (detail.isNotBlank()) Text(detail, color = C.text, fontSize = 22.sp, textAlign = TextAlign.Center)
-            if (photo != null) {
-                Image(photo.asImageBitmap(), contentDescription = med.name, contentScale = ContentScale.Fit,
+            val shown = photo
+            if (shown != null) {
+                Image(shown.asImageBitmap(), contentDescription = med.name, contentScale = ContentScale.Fit,
                     modifier = Modifier.fillMaxWidth().height(260.dp).clip(RoundedCornerShape(18.dp)).background(C.bg))
             } else {
                 Box(Modifier.size(120.dp).clip(RoundedCornerShape(26.dp)).background(C.greenSoft), contentAlignment = Alignment.Center) {
@@ -191,6 +195,7 @@ class AlarmActivity : ComponentActivity() {
                 refresh++
             }
             BigButton(L.t("১০ মিনিট পরে মনে করাও", "Remind me in 10 minutes"), C.cardHigh) {
+                com.bdcoder.sathi.reminder.ReminderService.answered(med.id, due.time)
                 Notifier.clear(this@AlarmActivity, med.id, due.time)
                 Alarms.stopRepeats(this@AlarmActivity, med.id, due.time)
                 Alarms.snooze(this@AlarmActivity, med.id, due.time, due.date.toString())

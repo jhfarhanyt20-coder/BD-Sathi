@@ -58,10 +58,13 @@ import kotlinx.coroutines.delay
 @Composable
 fun Thumb(photo: String?, size: Int = 56) {
     val context = LocalContext.current
-    val bmp = remember(photo) { Photos.load(context, photo, 240) }
+    val bmp by androidx.compose.runtime.produceState<android.graphics.Bitmap?>(null, photo) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { Photos.load(context, photo, 240) }
+    }
     Box(Modifier.size(size.dp).clip(RoundedCornerShape(12.dp)).background(C.greenSoft), contentAlignment = Alignment.Center) {
-        if (bmp != null) {
-            Image(bmp.asImageBitmap(), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.size(size.dp))
+        val shown = bmp
+        if (shown != null) {
+            Image(shown.asImageBitmap(), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.size(size.dp))
         } else {
             Icon(Icons.Filled.Medication, contentDescription = null, tint = C.green, modifier = Modifier.size((size * 0.55).dp))
         }
