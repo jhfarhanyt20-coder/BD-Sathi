@@ -27,6 +27,9 @@ object Notifier {
     /** v2: alarm sound and lock-screen display (a channel's sound cannot change later) */
     const val CH_DOSE = "dose_alarm_v2"
     const val CH_STOCK = "stock"
+    const val CH_SPEAKING = "speaking"
+    /** the small "speaking" note of the voice job (dose notes have their own ids) */
+    const val SPEAKING_ID = 0x51A7
 
     fun channels(context: Context) {
         val nm = context.getSystemService(NotificationManager::class.java)
@@ -46,7 +49,22 @@ object Notifier {
         })
         nm.createNotificationChannel(NotificationChannel(CH_STOCK,
             L.t("ওষুধ কিনতে হবে", "Buy medicine"), NotificationManager.IMPORTANCE_DEFAULT))
+        nm.createNotificationChannel(NotificationChannel(CH_SPEAKING,
+            L.t("কথা বলে মনে করানো", "Speaking the reminder"), NotificationManager.IMPORTANCE_LOW).apply {
+            setSound(null, null)
+            setShowBadge(false)
+        })
     }
+
+    /** Shown while the reminder is being said aloud. */
+    fun speaking(context: Context): Notification =
+        NotificationCompat.Builder(context, CH_SPEAKING)
+            .setSmallIcon(R.drawable.ic_stat_pill)
+            .setColor(0xFF16A34A.toInt())
+            .setContentTitle(L.t("BD সাথী মনে করাচ্ছে...", "BD Sathi is reminding you..."))
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setSilent(true)
+            .build()
 
     fun allowed(context: Context): Boolean =
         Build.VERSION.SDK_INT < 33 || ContextCompat.checkSelfPermission(context,
@@ -65,18 +83,18 @@ object Notifier {
                 .putExtra(Alarms.EXTRA_DATE, date),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
 
-    fun alarmPage(context: Context, med: Long, time: LocalTime, date: String): PendingIntent =
+    fun alarmPage(context: Context, med: Long, time: LocalTime, date: String, test: Boolean = false): PendingIntent =
         PendingIntent.getActivity(context, doseId(med, time),
             Intent(context, AlarmActivity::class.java)
                 .putExtra(Alarms.EXTRA_MED, med).putExtra(Alarms.EXTRA_TIME, time.toString())
-                .putExtra(Alarms.EXTRA_DATE, date)
+                .putExtra(Alarms.EXTRA_DATE, date).putExtra(AlarmActivity.EXTRA_TEST, test)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_USER_ACTION),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
 
     /** The dose notification: photo, name, time and the three buttons. */
-    fun build(context: Context, med: Medicine, person: String, time: LocalTime, date: String): Notification {
+    fun build(context: Context, med: Medicine, person: String, time: LocalTime, date: String, test: Boolean = false): Notification {
         val id = doseId(med.id, time)
-        val page = alarmPage(context, med.id, time, date)
+        val page = alarmPage(context, med.id, time, date, test)
         val who = if (person == "নিজে") "" else "$person · "
         val detail = listOf(med.dose, L.food(med.food)).filter { it.isNotBlank() }.joinToString(" · ")
         val photo = Photos.load(context, med.photo, 900)
@@ -108,8 +126,8 @@ object Notifier {
         runCatching { NotificationManagerCompat.from(context).notify(id, n) }
     }
 
-    fun dose(context: Context, med: Medicine, person: String, time: LocalTime, date: String) =
-        show(context, doseId(med.id, time), build(context, med, person, time, date))
+    fun dose(context: Context, med: Medicine, person: String, time: LocalTime, date: String, test: Boolean = false) =
+        show(context, doseId(med.id, time), build(context, med, person, time, date, test))
 
     fun lowStock(context: Context, med: Medicine, person: String) {
         val left = L.digits((med.stock ?: 0).toString())

@@ -16,85 +16,90 @@ import com.bdcoder.sathi.data.VoiceClips
 import java.time.LocalTime
 
 /**
- * Plays one reminder: the family member's own recorded message (if any), then the
- * phone's voice says which medicine. Runs as a short foreground job so Android does
- * not cut it off while the phone sleeps; the dose notification stays afterwards.
+ * Says the reminders aloud: the family member's own recorded message (if any), then the
+ * phone's voice says which medicine. Several reminders at the same minute are spoken one
+ * after another. Runs as a short foreground job with its own small "speaking" note, so
+ * the dose notifications (with their buttons) are never touched.
  */
 class ReminderService : Service() {
     private val main = Handler(Looper.getMainLooper())
     private var player: MediaPlayer? = null
-    private var running = 0
+    private val queue = ArrayDeque<Pair<String?, String>>() // (recorded clip path, sentence)
+    private var busy = false
+    private var lastStartId = 0
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        Store.init(this)
-        val medId = intent?.getLongExtra(Alarms.EXTRA_MED, -1) ?: -1
-        val time = runCatching { LocalTime.parse(intent?.getStringExtra(Alarms.EXTRA_TIME)) }.getOrNull()
-        val date = intent?.getStringExtra(Alarms.EXTRA_DATE) ?: java.time.LocalDate.now().toString()
-        val data = Store.current
-        val med = data.medicine(medId)
-        if (med == null || time == null) { stopIfIdle(startId); return START_NOT_STICKY }
-        val profile = data.profile(med.profileId)
-        val person = profile?.name ?: ""
-        val note = Notifier.build(this, med, person, time, date)
-        val id = Notifier.doseId(med.id, time)
+        lastStartId = startId
+        // always become foreground first: Android requires it within seconds of starting
+        val note = Notifier.speaking(this)
         try {
-            if (Build.VERSION.SDK_INT >= 34) startForeground(id, note, ServiceInfo.FOREGROUND_SERVICE_TYPE_SHORT_SERVICE)
-            else startForeground(id, note)
+            if (Build.VERSION.SDK_INT >= 34) startForeground(Notifier.SPEAKING_ID, note, ServiceInfo.FOREGROUND_SERVICE_TYPE_SHORT_SERVICE)
+            else startForeground(Notifier.SPEAKING_ID, note)
         } catch (_: Exception) {
-            // Android refused the foreground job: still show the reminder
-            Notifier.show(this, id, note)
+            stopSelf(startId)
+            return START_NOT_STICKY
         }
-        running++
-        val text = L.speech(person, med.name, med.dose, med.food, data.bangla)
-        val finishOne = {
-            running--
-            stopIfIdle(startId)
+        Store.init(this)
+        val data = Store.current
+        val med = data.medicine(intent?.getLongExtra(Alarms.EXTRA_MED, -1) ?: -1)
+        val time = runCatching { LocalTime.parse(intent?.getStringExtra(Alarms.EXTRA_TIME)) }.getOrNull()
+        if (med != null && time != null) {
+            val profile = data.profile(med.profileId)
+            val clip = profile?.voiceFile?.let { VoiceClips.file(this, it) }?.takeIf { it.isFile }?.path
+            queue.addLast(clip to L.speech(profile?.name ?: "", med.name, med.dose, med.food, data.bangla))
         }
-        // safety: never keep running longer than this
-        main.postDelayed({ if (running > 0) { running = 0; stopIfIdle(startId) } }, 45_000)
-        val clip = profile?.voiceFile?.let { VoiceClips.file(this, it) }?.takeIf { it.isFile }
-        if (clip != null) {
-            play(clip.path) { Voice.say(this, text, data.bangla, data.speechRate) { main.post { finishOne() } } }
-        } else {
-            Voice.say(this, text, data.bangla, data.speechRate) { main.post { finishOne() } }
-        }
+        // safety: a short job never runs long
+        main.removeCallbacks(giveUp)
+        main.postDelayed(giveUp, 90_000)
+        next()
         return START_NOT_STICKY
     }
 
+    private val giveUp = Runnable { queue.clear(); busy = false; finishAll() }
+
+    private fun next() {
+        if (busy) return
+        val item = queue.removeFirstOrNull() ?: return finishAll()
+        busy = true
+        val data = Store.current
+        val speak = { Voice.say(this, item.second, data.bangla, data.speechRate) { main.post { busy = false; next() } } }
+        val clip = item.first
+        if (clip != null) play(clip, speak) else speak()
+    }
+
     private fun play(path: String, then: () -> Unit) {
-        runCatching { player?.release() }
         val p = MediaPlayer()
         player = p
         var done = false
-        val next = { if (!done) { done = true; runCatching { p.release() }; if (player === p) player = null; then() } }
+        val after = { if (!done) { done = true; runCatching { p.release() }; if (player === p) player = null; then() } }
         try {
             p.setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
             p.setDataSource(path)
-            p.setOnCompletionListener { next() }
-            p.setOnErrorListener { _, _, _ -> next(); true }
+            p.setOnCompletionListener { after() }
+            p.setOnErrorListener { _, _, _ -> after(); true }
             p.prepare()
             p.start()
-            main.postDelayed({ next() }, VoiceClips.MAX_MS + 2_000L)
+            main.postDelayed({ after() }, VoiceClips.MAX_MS + 2_000L)
         } catch (_: Exception) {
-            next()
+            after()
         }
     }
 
-    private fun stopIfIdle(startId: Int) {
-        if (running > 0) return
+    private fun finishAll() {
         runCatching { player?.release() }
         player = null
-        // keep the notification with its buttons after the voice is done
-        if (Build.VERSION.SDK_INT >= 24) stopForeground(STOP_FOREGROUND_DETACH)
-        stopSelf(startId)
+        main.removeCallbacks(giveUp)
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf(lastStartId)
     }
 
     override fun onTimeout(startId: Int, fgsType: Int) {
-        running = 0
-        stopIfIdle(startId)
+        queue.clear()
+        busy = false
+        finishAll()
     }
 
     override fun onDestroy() {
@@ -104,11 +109,10 @@ class ReminderService : Service() {
     }
 
     companion object {
-        fun start(context: Context, medId: Long, time: LocalTime, date: String): Boolean = runCatching {
+        fun start(context: Context, medId: Long, time: LocalTime): Boolean = runCatching {
             val i = Intent(context, ReminderService::class.java)
                 .putExtra(Alarms.EXTRA_MED, medId).putExtra(Alarms.EXTRA_TIME, time.toString())
-                .putExtra(Alarms.EXTRA_DATE, date)
-            if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(i) else context.startService(i)
+            context.startForegroundService(i)
             true
         }.getOrDefault(false)
     }

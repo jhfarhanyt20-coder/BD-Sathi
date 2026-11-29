@@ -74,23 +74,32 @@ object Store {
 
     val current: SathiData get() = _data.value
 
-    private fun read(): SathiData = try {
-        if (file.isFile) SathiData.from(JSONObject(file.readText())) else SathiData()
-    } catch (_: Exception) {
-        // a broken file must never stop reminders: keep a copy and start clean
+    private fun parse(f: File): SathiData? =
+        if (f.isFile) runCatching { SathiData.from(JSONObject(f.readText())) }.getOrNull() else null
+
+    private fun read(): SathiData {
+        if (!file.isFile) return parse(File(file.parentFile, "$FILE.tmp")) ?: SathiData()
+        parse(file)?.let { return it }
+        // broken main file: keep a copy, then use the last good write if there is one
         runCatching { file.copyTo(File(file.parentFile, "$FILE.broken"), overwrite = true) }
-        SathiData()
+        return parse(File(file.parentFile, "$FILE.tmp")) ?: SathiData()
     }
 
     /** Changes the data and saves it right away (written to a temp file, then swapped in). */
     fun update(change: (SathiData) -> SathiData): SathiData = synchronized(lock) {
         val cutoff = LocalDate.now().minusDays(KEEP_DAYS)
         val next = change(_data.value).let { d -> d.copy(logs = d.logs.filter { it.date.isAfter(cutoff) }) }
-        val tmp = File(file.parentFile, "$FILE.tmp")
-        tmp.writeText(next.toJson().toString())
-        if (!tmp.renameTo(file)) {
-            file.delete()
-            tmp.renameTo(file)
+        // the app keeps working even if the phone storage is full; it saves again next time
+        runCatching {
+            val tmp = File(file.parentFile, "$FILE.tmp")
+            java.io.FileOutputStream(tmp).use { out ->
+                out.write(next.toJson().toString().toByteArray())
+                out.fd.sync()
+            }
+            if (!tmp.renameTo(file)) {
+                file.delete()
+                tmp.renameTo(file)
+            }
         }
         _data.value = next
         next

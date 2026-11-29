@@ -71,7 +71,7 @@ class ScheduleTest {
 
     @Test fun saveAndLoadKeepsEverything() {
         val data = SathiData(profiles = listOf(Profile(1, "আম্মা")), medicines = listOf(med(days = 7, stock = 20)),
-            logs = listOf(DoseLog(5, day, nine, DoseStatus.SKIPPED, 42)), voiceOn = false, bangla = true, nextId = 9)
+            logs = listOf(DoseLog(5, day, nine, DoseStatus.TAKEN, 42, used = 1), DoseLog(5, day, eight, DoseStatus.SKIPPED, 43)), voiceOn = false, bangla = true, nextId = 9)
         val back = SathiData.from(JSONObject(data.toJson().toString()))
         assertEquals(data, back)
     }

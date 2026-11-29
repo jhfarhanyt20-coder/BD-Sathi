@@ -103,15 +103,18 @@ data class DoseLog(
     val time: LocalTime,
     val status: DoseStatus,
     val at: Long,
+    /** tablets taken off the stock by this dose (given back exactly on undo) */
+    val used: Int = 0,
 ) {
     fun toJson(): JSONObject = JSONObject().put("m", medicineId).put("d", date.toString())
-        .put("t", time.toString()).put("s", status.name).put("at", at)
+        .put("t", time.toString()).put("s", status.name).put("at", at).put("u", used)
 
     companion object {
         fun from(o: JSONObject) = DoseLog(
             o.getLong("m"), LocalDate.parse(o.getString("d")), LocalTime.parse(o.getString("t")),
             runCatching { DoseStatus.valueOf(o.getString("s")) }.getOrDefault(DoseStatus.TAKEN),
             o.optLong("at"),
+            o.optInt("u"),
         )
     }
 }

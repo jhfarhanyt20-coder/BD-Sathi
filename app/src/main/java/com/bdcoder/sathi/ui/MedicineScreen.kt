@@ -57,7 +57,10 @@ fun MedicineScreen(
     history: () -> Unit,
 ) {
     val context = LocalContext.current
-    val now = LocalDateTime.now()
+    // the list follows the clock: a dose turns "due" without leaving the screen
+    var tick by remember { mutableStateOf(0) }
+    androidx.compose.runtime.LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(30_000); tick++ } }
+    val now = remember(tick) { LocalDateTime.now() }
     val today = now.toLocalDate()
     val doses = Schedule.day(data, profileId, today, now)
     val missedWeek = Schedule.missed(data, profileId, 7, now).size
@@ -74,7 +77,7 @@ fun MedicineScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 data.profiles.forEach { p ->
                     val on = p.id == profileId
-                    Text((if (p.voiceFile != null) "🎤 " else "") + p.name, color = if (on) androidx.compose.ui.graphics.Color.White else C.text, fontSize = 17.sp,
+                    Text((if (p.voiceFile != null) "🎤 " else "") + p.name + if (on) "  ✎" else "", color = if (on) androidx.compose.ui.graphics.Color.White else C.text, fontSize = 17.sp,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.clip(RoundedCornerShape(50)).background(if (on) C.green else C.card)
                             .clickable { if (on) editProfile = p else selectProfile(p.id) }
@@ -84,6 +87,9 @@ fun MedicineScreen(
                     modifier = Modifier.clip(RoundedCornerShape(50)).background(C.card)
                         .clickable { newProfile = true }.padding(horizontal = 16.dp, vertical = 9.dp))
             }
+            Text(L.t("✎ চিহ্ন দেওয়া নামে চাপ দিলে নাম বদলানো, কণ্ঠ রেকর্ড বা মুছে ফেলা যায়",
+                "Tap the name with ✎ to rename, record a voice or delete"),
+                color = C.muted, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(L.t("আজকের ওষুধ", "Today"), color = C.text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
@@ -176,9 +182,17 @@ private fun DoseRow(d: Schedule.Dose, taken: () -> Unit, skip: () -> Unit, undo:
                     TextButton(onClick = undo) { Text(L.t("ভুল হয়েছে", "Undo"), color = C.muted) }
                 }
                 else -> {
-                    if (d.state == Schedule.State.MISSED) Pill(L.t("মিস হয়েছে", "Missed"), C.text, C.redSoft)
-                    SmallButton(L.t("খেয়েছি", "Taken"), C.green, taken)
-                    TextButton(onClick = skip) { Text(L.t("বাদ দিন", "Skip"), color = C.muted) }
+                    val farAhead = d.state == Schedule.State.LATER &&
+                        java.time.Duration.between(java.time.LocalTime.now(), d.time).toMinutes() > 60
+                    if (farAhead) {
+                        // a big "Taken" button hours early is easy to tap by mistake
+                        Pill(L.t("পরে", "Later"), C.muted, C.cardHigh)
+                        TextButton(onClick = taken) { Text(L.t("আগেই খেয়ে ফেলেছি", "Already took it"), color = C.muted) }
+                    } else {
+                        if (d.state == Schedule.State.MISSED) Pill(L.t("মিস হয়েছে", "Missed"), C.text, C.redSoft)
+                        SmallButton(L.t("খেয়েছি", "Taken"), C.green, taken)
+                        TextButton(onClick = skip) { Text(L.t("বাদ দিন", "Skip"), color = C.muted) }
+                    }
                 }
             }
         }

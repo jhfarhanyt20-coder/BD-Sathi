@@ -75,6 +75,7 @@ fun Thumb(photo: String?, size: Int = 56) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ProfileDialog(profile: Profile?, close: () -> Unit, created: (Long) -> Unit) {
+    var confirmDelete by remember { mutableStateOf(false) }
     val context = LocalContext.current
     var name by remember { mutableStateOf(profile?.name ?: "") }
     var voice by remember { mutableStateOf(profile?.voiceFile) }
@@ -187,15 +188,47 @@ fun ProfileDialog(profile: Profile?, close: () -> Unit, created: (Long) -> Unit)
                         }
                         if (voice != null) {
                             SmallButton("▶ " + L.t("শুনুন", "Play"), C.cardHigh) { play() }
-                            TextButton(onClick = { voice = null }) { Text(L.t("মুছুন", "Delete"), color = C.muted) }
+                            TextButton(onClick = {
+                                // a new, unsaved recording is removed right away
+                                if (voice != profile?.voiceFile) VoiceClips.delete(context, voice)
+                                voice = null
+                            }) { Text(L.t("মুছুন", "Delete"), color = C.muted) }
                         }
                     }
                 }
                 if (recording) Text(L.t("বলুন... (সর্বোচ্চ ৮ সেকেন্ড)", "Speak now... (up to 8 seconds)"), color = C.amber, fontSize = 15.sp)
                 if (message.isNotEmpty()) Text(message, color = C.red, fontSize = 15.sp)
+                if (profile != null) {
+                    TextButton(onClick = { confirmDelete = true }) {
+                        Text("🗑 " + L.t("${profile.name} কে মুছে ফেলুন", "Delete ${profile.name}"), color = C.red, fontSize = 16.sp)
+                    }
+                }
             }
         },
         confirmButton = { TextButton(onClick = ::save) { Text(L.t("সেভ করুন", "Save"), fontSize = 17.sp) } },
         dismissButton = { TextButton(onClick = ::cancel) { Text(L.t("বাতিল", "Cancel")) } },
     )
+
+    if (confirmDelete && profile != null) {
+        val count = Store.current.medicines.count { it.profileId == profile.id }
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text(L.t("${profile.name} কে মুছবেন?", "Delete ${profile.name}?")) },
+            text = {
+                Text(if (count == 0) L.t("এর কোনো ওষুধ নেই।", "There are no medicines for this person.")
+                else L.t("এর ${L.digits(count.toString())}টা ওষুধ আর সব মনে করানো মুছে যাবে। এটা ফেরত আনা যাবে না।",
+                    "Their $count medicine(s) and all reminders will be deleted. This cannot be undone."))
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (recording) stopRecording()
+                    if (voice != profile.voiceFile) VoiceClips.delete(context, voice)
+                    com.bdcoder.sathi.reminder.Family.delete(context, profile.id)
+                    confirmDelete = false
+                    close()
+                }) { Text(L.t("মুছুন", "Delete"), color = C.red) }
+            },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text(L.t("বাতিল", "Cancel")) } },
+        )
+    }
 }

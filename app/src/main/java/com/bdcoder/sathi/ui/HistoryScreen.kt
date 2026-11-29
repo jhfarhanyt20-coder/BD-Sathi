@@ -34,10 +34,12 @@ fun HistoryScreen(data: SathiData, profileId: Long, back: () -> Unit) {
         TopBar(L.t("গত ৭ দিন", "Last 7 days") + if (person.isNotBlank()) " · $person" else "", onBack = back)
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            var shown = 0
             for (back in 0 until 7) {
                 val date = now.toLocalDate().minusDays(back.toLong())
                 val doses = Schedule.day(data, profileId, date, now).filter { it.state != Schedule.State.LATER }
                 if (doses.isEmpty()) continue
+                shown++
                 val taken = doses.count { it.state == Schedule.State.DONE }
                 val title = when (back) {
                     0 -> L.t("আজ", "Today")
@@ -65,6 +67,12 @@ fun HistoryScreen(data: SathiData, profileId: Long, back: () -> Unit) {
                             Text(label, color = color, fontSize = 15.sp)
                         }
                     }
+                }
+            }
+            if (shown == 0) {
+                Card(Modifier.fillMaxWidth()) {
+                    Text(L.t("এখনো কোনো হিসাব নেই। ওষুধ খাওয়া শুরু হলে এখানে দেখাবে।",
+                        "Nothing yet. Doses appear here once they start."), color = C.muted, fontSize = 17.sp)
                 }
             }
             Spacer(Modifier.height(30.dp))

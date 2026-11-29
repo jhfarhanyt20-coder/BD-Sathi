@@ -44,19 +44,26 @@ object Updater {
     suspend fun checkIfDue(context: Context) {
         if (System.currentTimeMillis() - lastCheck < INTERVAL) return
         check(context, quiet = true)
-        if (_state.value is UpdateState.Available) download(context)
+        // on mobile data only tell the user; the download waits for a tap or Wi-Fi
+        if (_state.value is UpdateState.Available && !metered(context)) download(context)
     }
+
+    private fun metered(context: Context): Boolean = runCatching {
+        context.getSystemService(android.net.ConnectivityManager::class.java).isActiveNetworkMetered
+    }.getOrDefault(true)
 
     suspend fun check(context: Context, quiet: Boolean = false): Unit = withContext(Dispatchers.IO) {
         val s = _state.value
-        if (s is UpdateState.Downloading || s is UpdateState.Installing || s is UpdateState.Ready) return@withContext
-        if (!quiet) _state.value = UpdateState.Checking
+        if (s is UpdateState.Downloading || s is UpdateState.Installing) return@withContext
+        if (!quiet && s !is UpdateState.Ready) _state.value = UpdateState.Checking
         try {
             val o = JSONObject(fetch(LATEST).use { it.bufferedReader().readText() })
             val r = Release(o.getString("version").trim().removePrefix("v"), o.getString("url"),
                 o.getLong("size"), o.getString("sha256").lowercase())
             checkUrl(r.url)
             lastCheck = System.currentTimeMillis()
+            // a version already downloaded stays ready unless an even newer one came out
+            if (s is UpdateState.Ready && !isNewerVersion(r.version, s.version)) return@withContext
             release = r
             _state.value = if (isNewerVersion(r.version, BuildConfig.VERSION_NAME)) UpdateState.Available(r.version) else UpdateState.UpToDate
         } catch (_: Exception) {

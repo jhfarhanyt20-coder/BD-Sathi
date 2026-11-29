@@ -35,6 +35,8 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -84,32 +86,35 @@ fun whenText(at: LocalDateTime): String {
 fun EditMedicineScreen(data: SathiData, medicineId: Long?, profileId: Long, done: () -> Unit) {
     val context = LocalContext.current
     val old = medicineId?.let { data.medicine(it) }
-    val id = remember { old?.id ?: Store.newId() }
-    var name by remember { mutableStateOf(old?.name ?: "") }
-    var dose by remember { mutableStateOf(old?.dose ?: "") }
-    val times = remember { mutableStateListOf<LocalTime>().apply { addAll(old?.times ?: emptyList()) } }
-    var food by remember { mutableStateOf(old?.food ?: Food.AFTER) }
-    var days by remember { mutableStateOf(old?.days?.takeIf { it > 0 }?.toString() ?: "") }
-    var stock by remember { mutableStateOf(old?.stock?.toString() ?: "") }
-    var perTake by remember { mutableStateOf((old?.perTake ?: 1).toString()) }
-    var owner by remember { mutableStateOf(old?.profileId ?: profileId) }
-    var photo by remember { mutableStateOf(old?.photo) }
-    var photoBitmap by remember { mutableStateOf(Photos.load(context, old?.photo)) }
+    // rememberSaveable: the form survives turning the phone and the camera app closing BD Sathi
+    var name by rememberSaveable { mutableStateOf(old?.name ?: "") }
+    var dose by rememberSaveable { mutableStateOf(old?.dose ?: "") }
+    val times = rememberSaveable(saver = listSaver(save = { it.map(LocalTime::toString) },
+        restore = { saved -> mutableStateListOf<LocalTime>().apply { addAll(saved.map(LocalTime::parse)) } })) {
+        mutableStateListOf<LocalTime>().apply { addAll(old?.times ?: emptyList()) }
+    }
+    var food by rememberSaveable { mutableStateOf(old?.food ?: Food.AFTER) }
+    var days by rememberSaveable { mutableStateOf(old?.days?.takeIf { it > 0 }?.toString() ?: "") }
+    var stock by rememberSaveable { mutableStateOf(old?.stock?.toString() ?: "") }
+    var perTake by rememberSaveable { mutableStateOf((old?.perTake ?: 1).toString()) }
+    var owner by rememberSaveable { mutableStateOf(old?.profileId ?: profileId) }
+    var photo by rememberSaveable { mutableStateOf(old?.photo) }
+    val photoBitmap = remember(photo) { Photos.load(context, photo) }
+    var restart by rememberSaveable { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
     var confirmDelete by remember { mutableStateOf(false) }
-    var picking by remember { mutableStateOf(false) }
+    var picking by rememberSaveable { mutableStateOf(false) }
     var suggestions by remember { mutableStateOf<List<String>>(emptyList()) }
     var reading by remember { mutableStateOf(false) }
 
     fun usePicture(uri: Uri?) {
         if (uri == null) return
-        val saved = Photos.save(context, uri, id) ?: run {
+        val saved = Photos.save(context, uri, old?.id ?: 0) ?: run {
             Toast.makeText(context, L.t("ছবিটা নেওয়া গেল না", "Could not use that picture"), Toast.LENGTH_SHORT).show()
             return
         }
         if (photo != old?.photo) Photos.delete(context, photo) // an unsaved earlier pick
         photo = saved
-        photoBitmap = Photos.load(context, saved)
         // read the name printed on the strip
         reading = true
         NameReader.read(context, saved) { found ->
@@ -134,14 +139,24 @@ fun EditMedicineScreen(data: SathiData, medicineId: Long?, profileId: Long, done
         val s = if (stock.isBlank()) null else number(stock)
         if (stock.isNotBlank() && (s == null || s < 0)) { error = L.t("কয়টা আছে: সঠিক সংখ্যা লিখুন", "Stock: enter a valid number"); return }
         val per = number(perTake)?.coerceIn(1, 20) ?: 1
+        val id = old?.id ?: Store.newId()
+        val newTimes = times.distinct().sorted()
+        // new times or a restarted course count from now: past days are not rewritten as "missed"
+        val freshRules = old == null || restart || newTimes != old.times
         val med = Medicine(
-            id = id, profileId = owner, name = n, dose = dose.trim(), times = times.distinct().sorted(),
-            food = food, startDate = old?.startDate ?: LocalDate.now(), days = d, stock = s, perTake = per,
+            id = id, profileId = owner, name = n, dose = dose.trim(), times = newTimes,
+            food = food, startDate = if (old == null || restart) LocalDate.now() else old.startDate,
+            days = d, stock = s, perTake = per,
             active = true, lowStockWarned = old?.lowStockWarned == true && s == old.stock,
-            photo = photo, createdAt = old?.createdAt?.takeIf { it > 0 } ?: System.currentTimeMillis(),
+            photo = photo,
+            createdAt = if (freshRules) System.currentTimeMillis() else old!!.createdAt,
         )
         if (old != null && old.photo != photo) Photos.delete(context, old.photo)
-        old?.let { Alarms.cancel(context, it.id, it.times) }
+        old?.let { o ->
+            Alarms.cancel(context, o.id, o.times)
+            // notes of removed times must not stay on the screen
+            o.times.filter { it !in newTimes }.forEach { com.bdcoder.sathi.reminder.Notifier.clear(context, o.id, it) }
+        }
         Store.update { st -> st.copy(medicines = st.medicines.filterNot { it.id == id } + med) }
         Alarms.rescheduleAll(context)
         Schedule.firstRing(med, LocalDateTime.now())?.let {
@@ -170,7 +185,7 @@ fun EditMedicineScreen(data: SathiData, medicineId: Long?, profileId: Long, done
                 SmallButton("🖼 " + L.t("গ্যালারি", "Gallery"), C.cardHigh) {
                     gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                 }
-                if (photo != null) TextButton(onClick = { photo = null; photoBitmap = null }) {
+                if (photo != null) TextButton(onClick = { photo = null }) {
                     Text(L.t("সরান", "Remove"), color = C.muted)
                 }
             }
@@ -212,6 +227,12 @@ fun EditMedicineScreen(data: SathiData, medicineId: Long?, profileId: Long, done
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 placeholder = { Text(L.t("যেমন: ৭", "e.g. 7")) })
 
+            if (old != null && old.days > 0) {
+                val endText = old.endDate?.let { e -> L.digits("${e.dayOfMonth}/${e.monthValue}") } ?: ""
+                Text(L.t("এই কোর্স শেষ হবে: $endText", "This course ends: $endText"), color = C.muted, fontSize = 15.sp)
+                Choice((if (restart) "✓ " else "") + L.t("আজ থেকে আবার শুরু করুন", "Start again from today"), restart) { restart = !restart }
+            }
+
             Label(L.t("এখন কয়টা আছে (ঐচ্ছিক, শেষ হওয়ার আগে জানাবে)", "How many you have (optional, warns before it runs out)"))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(stock, { stock = it.take(5) }, singleLine = true, modifier = Modifier.weight(1f),
@@ -246,9 +267,7 @@ fun EditMedicineScreen(data: SathiData, medicineId: Long?, profileId: Long, done
             text = { Text(L.t("এর সব মনে করানো বন্ধ হবে।", "Its reminders will stop.")) },
             confirmButton = {
                 TextButton(onClick = {
-                    Alarms.cancel(context, old.id, old.times)
-                    Photos.delete(context, old.photo)
-                    Store.update { st -> st.copy(medicines = st.medicines.filterNot { it.id == old.id }) }
+                    com.bdcoder.sathi.reminder.Family.deleteMedicine(context, old)
                     confirmDelete = false
                     done()
                 }) { Text(L.t("মুছুন", "Delete"), color = C.red) }
@@ -276,8 +295,8 @@ private fun TimeDialog(start: LocalTime, close: () -> Unit, pick: (LocalTime) ->
                 modifier = Modifier.fillMaxWidth()) {
                 Text(L.time(time), color = C.green, fontSize = 30.sp, fontWeight = FontWeight.Bold)
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Choice(L.t("দিন (AM)", "AM"), !pm) { pm = false }
-                    Choice(L.t("রাত (PM)", "PM"), pm) { pm = true }
+                    Choice(L.t("সকাল (AM)", "AM"), !pm) { pm = false }
+                    Choice(L.t("দুপুর/রাত (PM)", "PM"), pm) { pm = true }
                 }
                 Stepper(L.t("ঘণ্টা", "Hour"), L.digits(hour12.toString()),
                     minus = { hour12 = if (hour12 == 1) 12 else hour12 - 1 }, plus = { hour12 = if (hour12 == 12) 1 else hour12 + 1 })

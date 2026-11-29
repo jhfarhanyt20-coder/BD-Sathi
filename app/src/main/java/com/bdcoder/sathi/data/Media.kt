@@ -60,6 +60,14 @@ object Photos {
     fun delete(context: Context, name: String?) {
         if (!name.isNullOrBlank()) runCatching { file(context, name).delete() }
     }
+
+    /** Removes photos no medicine uses any more (older than a day, so an open form keeps its pick). */
+    fun cleanup(context: Context, used: Set<String>) = removeUnused(dir(context), used)
+}
+
+internal fun removeUnused(dir: File, used: Set<String>) {
+    val dayAgo = System.currentTimeMillis() - 24 * 60 * 60 * 1000L
+    dir.listFiles()?.forEach { f -> if (f.name !in used && f.lastModified() < dayAgo) runCatching { f.delete() } }
 }
 
 /** Short messages recorded in a family member's own voice. */
@@ -88,4 +96,6 @@ object VoiceClips {
     fun delete(context: Context, name: String?) {
         if (!name.isNullOrBlank()) runCatching { file(context, name).delete() }
     }
+
+    fun cleanup(context: Context, used: Set<String>) = removeUnused(dir(context), used)
 }
