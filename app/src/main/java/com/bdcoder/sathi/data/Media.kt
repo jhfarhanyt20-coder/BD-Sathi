@@ -27,7 +27,9 @@ object Photos {
     fun save(context: Context, source: Uri, id: Long): String? = runCatching {
         val cr = context.contentResolver
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        cr.openInputStream(source)?.use { BitmapFactory.decodeStream(it, null, bounds) } ?: return null
+        // with inJustDecodeBounds the decoder returns null on purpose and only fills in the size
+        val stream = cr.openInputStream(source) ?: return null
+        stream.use { BitmapFactory.decodeStream(it, null, bounds) }
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
         var sample = 1
         while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= 1200) sample *= 2
