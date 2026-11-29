@@ -75,6 +75,7 @@ object Alarms {
                 }
             }
         }
+        com.bdcoder.sathi.Widget.refresh(context)
     }
 
     /** Cancels every alarm of these slots: the daily one, a snooze and a repeat. */

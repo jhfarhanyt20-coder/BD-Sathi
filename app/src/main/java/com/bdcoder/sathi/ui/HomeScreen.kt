@@ -51,7 +51,8 @@ fun HomeScreen(data: SathiData, open: (Category) -> Unit, settings: () -> Unit) 
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val update by com.bdcoder.sathi.update.Updater.state.collectAsStateWithLifecycle()
     val alarmsReady = com.bdcoder.sathi.reminder.Notifier.allowed(context) && com.bdcoder.sathi.reminder.Alarms.canRingOnTime(context) &&
-        com.bdcoder.sathi.reminder.Notifier.fullScreenAllowed(context) && com.bdcoder.sathi.PhoneMaker.lockScreenAllowed(context) != false
+        com.bdcoder.sathi.reminder.Notifier.fullScreenAllowed(context) && com.bdcoder.sathi.PhoneMaker.lockScreenAllowed(context) != false &&
+        !com.bdcoder.sathi.reminder.Volume.tooLow(context)
     val now = LocalDateTime.now()
     val due = data.profiles.sumOf { p ->
         Schedule.day(data, p.id, now.toLocalDate(), now).count { it.state == Schedule.State.DUE || it.state == Schedule.State.LATER }

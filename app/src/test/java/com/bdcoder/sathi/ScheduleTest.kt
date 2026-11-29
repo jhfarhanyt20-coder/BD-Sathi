@@ -120,6 +120,35 @@ class ScheduleTest {
         assertNull(Profile.from(JSONObject(Profile(4, "আম্মু").toJson().toString())).voiceFile)
     }
 
+    @Test fun chosenWeekdaysOnly() {
+        // 2026-11-28 is a Saturday (6); only Monday (1) and Thursday (4)
+        val m = med().copy(weekdays = setOf(1, 4))
+        assertFalse(m.runsOn(day))
+        assertEquals(LocalDateTime.of(day.plusDays(2), eight), Schedule.nextAt(m, eight, LocalDateTime.of(day, LocalTime.of(7, 0))))
+        assertEquals(LocalDateTime.of(day.plusDays(5), eight), Schedule.nextAt(m, eight, LocalDateTime.of(day.plusDays(2), LocalTime.of(9, 0))))
+    }
+
+    @Test fun everyOtherDay() {
+        val m = med().copy(everyDays = 2)
+        assertTrue(m.runsOn(day))
+        assertFalse(m.runsOn(day.plusDays(1)))
+        assertTrue(m.runsOn(day.plusDays(2)))
+        assertEquals(LocalDateTime.of(day.plusDays(2), eight), Schedule.nextAt(m, eight, LocalDateTime.of(day, LocalTime.of(9, 0))))
+    }
+
+    @Test fun differentAmountPerTime() {
+        val m = med(stock = 20).copy(doseAt = mapOf("08:00" to "২টা"), perTakeAt = mapOf("08:00" to 2))
+        assertEquals("২টা", m.doseFor(eight))
+        assertEquals("১টা", m.doseFor(nine))
+        assertEquals(2, m.perTakeFor(eight))
+        assertEquals(1, m.perTakeFor(nine))
+        // 3 a day -> low at 9 or less
+        assertTrue(m.copy(stock = 9).lowStock)
+        assertFalse(m.copy(stock = 10).lowStock)
+        val back = Medicine.from(JSONObject(m.copy(weekdays = setOf(2, 5), everyDays = 1).toJson().toString()))
+        assertEquals(m.copy(weekdays = setOf(2, 5)), back)
+    }
+
     @Test fun banglaTime() {
         assertEquals("সকাল ৮:০০", L.time(eight, true))
         assertEquals("রাত ৯:০০", L.time(nine, true))

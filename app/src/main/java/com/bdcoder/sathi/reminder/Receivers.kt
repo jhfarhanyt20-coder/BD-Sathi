@@ -27,7 +27,7 @@ object Doses {
                 // give back what an earlier "taken" used, then take what this one uses
                 var stock = m.stock + (before?.used ?: 0)
                 if (status == DoseStatus.TAKEN) {
-                    used = minOf(m.perTake, stock)
+                    used = minOf(m.perTakeFor(time), stock)
                     stock -= used
                 }
                 val next = m.copy(stock = stock)
@@ -41,6 +41,7 @@ object Doses {
         Notifier.clear(context, medId, time)
         Alarms.stopRepeats(context, medId, time)
         ReminderService.answered(medId, time)
+        com.bdcoder.sathi.Widget.refresh(context)
         if (warn) data.medicine(medId)?.let { Notifier.lowStock(context, it, data.profile(it.profileId)?.name ?: "") }
     }
 
@@ -118,7 +119,7 @@ class ReminderReceiver : BroadcastReceiver() {
         Notifier.dose(context, med, person, time, date, silent = ringing)
         if (ringing || !data.voiceOn) return
         val pending = goAsync()
-        val text = L.speech(person, med.name, med.dose, med.food, data.bangla)
+        val text = L.speech(person, med.name, med.doseFor(time), med.food, data.bangla)
         val timeout = android.os.Handler(android.os.Looper.getMainLooper())
         var ended = false
         val end = { if (!ended) { ended = true; runCatching { pending.finish() } } }
@@ -172,13 +173,15 @@ class ActionReceiver : BroadcastReceiver() {
 /** After a restart, an app update or a clock change every alarm is set again. */
 class BootReceiver : BroadcastReceiver() {
     private val events = setOf(
-        Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED, Intent.ACTION_TIME_CHANGED,
+        Intent.ACTION_LOCKED_BOOT_COMPLETED, Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED, Intent.ACTION_TIME_CHANGED,
         Intent.ACTION_TIMEZONE_CHANGED, "android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED",
     )
 
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action !in events) return
         Store.init(context)
+        // the full list can be read once the phone is unlocked
+        if (intent.action != Intent.ACTION_LOCKED_BOOT_COMPLETED) Store.afterUnlock(context)
         Alarms.rescheduleAll(context)
     }
 }

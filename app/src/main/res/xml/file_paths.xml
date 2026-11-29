@@ -4,4 +4,6 @@
     <files-path name="photos" path="photos/" />
     <!-- test builds only: the downloaded update, handed to the phone's installer -->
     <cache-path name="update" path="update/" />
+    <!-- the doctor report PDF, shared when the user taps Share -->
+    <cache-path name="report" path="report/" />
 </paths>

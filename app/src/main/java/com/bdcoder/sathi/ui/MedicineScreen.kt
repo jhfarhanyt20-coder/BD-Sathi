@@ -111,6 +111,32 @@ fun MedicineScreen(
                         Text(L.t("দেখতে চাপুন", "Tap to see"), color = C.muted, fontSize = 15.sp)
                     }
                 }
+                val whenNeeded = data.medicines.filter { it.profileId == profileId && it.asNeeded && it.active }
+                if (whenNeeded.isNotEmpty()) {
+                    Text(L.t("দরকার হলে খাওয়ার ওষুধ", "When needed"), color = C.text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                    whenNeeded.forEach { m ->
+                        val todays = data.logs.filter { it.medicineId == m.id && it.date == today && it.status == DoseStatus.TAKEN }.sortedBy { it.time }
+                        Card(Modifier.fillMaxWidth()) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Thumb(m.photo)
+                                Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                                    Text(m.name, color = C.text, fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
+                                    Text(if (todays.isEmpty()) L.t("আজ খাওয়া হয়নি", "Not taken today")
+                                    else L.t("আজ ${L.digits(todays.size.toString())} বার: ", "Today ${todays.size}x: ") + todays.joinToString(", ") { L.time(it.time) },
+                                        color = C.muted, fontSize = 15.sp)
+                                }
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                SmallButton(L.t("এইমাত্র খেলাম", "I just took it"), C.green) {
+                                    Doses.mark(context, m.id, today, java.time.LocalTime.now().withSecond(0).withNano(0), DoseStatus.TAKEN)
+                                }
+                                todays.lastOrNull()?.let { last ->
+                                    TextButton(onClick = { Doses.unmark(m.id, today, last.time) }) { Text(L.t("ভুল হয়েছে", "Undo"), color = C.muted) }
+                                }
+                            }
+                        }
+                    }
+                }
                 val mine = data.medicines.filter { it.profileId == profileId }
                 if (mine.isNotEmpty()) {
                     Spacer(Modifier.height(6.dp))
@@ -121,7 +147,8 @@ fun MedicineScreen(
                                 Thumb(m.photo)
                                 Column(Modifier.weight(1f).padding(start = 12.dp)) {
                                     Text(m.name, color = C.text, fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
-                                    Text(m.times.joinToString(", ") { L.time(it) }, color = C.muted, fontSize = 15.sp)
+                                    Text(if (m.asNeeded) L.t("দরকার হলে", "When needed") else m.times.joinToString(", ") { L.time(it) },
+                                        color = C.muted, fontSize = 15.sp)
                                     if (!m.runsOn(today) && m.endDate != null && today.isAfter(m.endDate)) {
                                         Text(L.t("কোর্স শেষ", "Course finished"), color = C.muted, fontSize = 14.sp)
                                     }
@@ -167,7 +194,7 @@ private fun DoseRow(d: Schedule.Dose, taken: () -> Unit, skip: () -> Unit, undo:
             Column(Modifier.weight(1f).padding(start = 12.dp)) {
                 Text(L.time(d.time), color = C.muted, fontSize = 15.sp)
                 Text(d.medicine.name, color = C.text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                val detail = listOf(d.medicine.dose, L.food(d.medicine.food)).filter { it.isNotBlank() }.joinToString(" · ")
+                val detail = listOf(d.medicine.doseFor(d.time), L.food(d.medicine.food)).filter { it.isNotBlank() }.joinToString(" · ")
                 if (detail.isNotBlank()) Text(detail, color = C.muted, fontSize = 15.sp)
             }
         }

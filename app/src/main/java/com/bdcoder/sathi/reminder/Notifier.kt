@@ -112,7 +112,7 @@ object Notifier {
         val id = doseId(med.id, time)
         val page = alarmPage(context, med.id, time, date, test)
         val who = if (person == "নিজে") "" else "$person · "
-        val detail = listOf(med.dose, L.food(med.food)).filter { it.isNotBlank() }.joinToString(" · ")
+        val detail = listOf(med.doseFor(time), L.food(med.food)).filter { it.isNotBlank() }.joinToString(" · ")
         val photo = Photos.load(context, med.photo, 900)
         val b = NotificationCompat.Builder(context, if (silent) CH_DOSE_RINGING else CH_DOSE)
             .setSmallIcon(R.drawable.ic_stat_pill)

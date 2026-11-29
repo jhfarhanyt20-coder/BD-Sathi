@@ -32,7 +32,7 @@ class PhotosTest {
 
     @Test fun bigCameraPhotoIsSavedSmaller() {
         val name = Photos.save(context, jpeg(4000, 3000), 7)
-        assertNotNull("a normal photo must be accepted", name)
+        assertNotNull("a normal photo must be accepted: " + Photos.lastError?.let { it.toString() + " " + it.stackTrace.take(4).joinToString() }, name)
         val saved = Photos.file(context, name!!)
         assertTrue(saved.isFile && saved.length() > 0)
         val b = BitmapFactory.Options().apply { inJustDecodeBounds = true }

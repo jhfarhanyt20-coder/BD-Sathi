@@ -1,5 +1,7 @@
 package com.bdcoder.sathi.ui
 
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.Role
 import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -21,6 +23,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -62,6 +65,9 @@ import com.bdcoder.sathi.reminder.Schedule
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
+
+/** line separator for the per-time amounts kept in saved form state */
+private const val NL = "\n"
 
 /** Common times, one tap each (no AM/PM mistakes). */
 private val PRESETS = listOf(LocalTime.of(8, 0), LocalTime.of(13, 0), LocalTime.of(17, 0), LocalTime.of(21, 0), LocalTime.of(22, 0))
@@ -107,6 +113,17 @@ fun EditMedicineScreen(data: SathiData, medicineId: Long?, profileId: Long, done
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     var working by remember { mutableStateOf(false) }
     var restart by rememberSaveable { mutableStateOf(false) }
+    var asNeeded by rememberSaveable { mutableStateOf(old?.asNeeded == true) }
+    // which days: 0 = every day, 1 = every other day, 2 = chosen days of the week
+    var pattern by rememberSaveable { mutableStateOf(when { (old?.everyDays ?: 1) > 1 -> 1; old?.weekdays?.isNotEmpty() == true -> 2; else -> 0 }) }
+    var weekdays by rememberSaveable { mutableStateOf(old?.weekdays?.sorted()?.joinToString(",") ?: "") }
+    // a different amount at each time (optional)
+    var perTime by rememberSaveable { mutableStateOf(old?.doseAt?.isNotEmpty() == true || old?.perTakeAt?.isNotEmpty() == true) }
+    var doseAtText by rememberSaveable { mutableStateOf(old?.doseAt?.entries?.joinToString(NL) { it.key + "=" + it.value } ?: "") }
+    var perTakeAtText by rememberSaveable { mutableStateOf(old?.perTakeAt?.entries?.joinToString(NL) { it.key + "=" + it.value } ?: "") }
+    fun parseMap(text: String) = text.lines().mapNotNull { l -> l.split("=", limit = 2).takeIf { it.size == 2 }?.let { it[0] to it[1] } }.toMap()
+    fun withEntry(text: String, key: String, value: String) =
+        (parseMap(text) + (key to value)).filterValues { it.isNotBlank() }.entries.joinToString(NL) { it.key + "=" + it.value }
     var error by remember { mutableStateOf("") }
     var confirmDelete by remember { mutableStateOf(false) }
     var picking by rememberSaveable { mutableStateOf(false) }
@@ -150,23 +167,33 @@ fun EditMedicineScreen(data: SathiData, medicineId: Long?, profileId: Long, done
     fun save() {
         val n = name.trim()
         if (n.isEmpty()) { error = L.t("ওষুধের নাম লিখুন", "Enter the medicine name"); return }
-        if (times.isEmpty()) { error = L.t("অন্তত একটা সময় বেছে নিন", "Choose at least one time"); return }
+        if (times.isEmpty() && !asNeeded) { error = L.t("অন্তত একটা সময় বেছে নিন", "Choose at least one time"); return }
         val d = if (days.isBlank()) 0 else number(days)
         if (d == null || d < 0 || d > 3650) { error = L.t("কতদিন: সঠিক সংখ্যা লিখুন", "Days: enter a valid number"); return }
         val s = if (stock.isBlank()) null else number(stock)
         if (stock.isNotBlank() && (s == null || s < 0)) { error = L.t("কয়টা আছে: সঠিক সংখ্যা লিখুন", "Stock: enter a valid number"); return }
         val per = number(perTake)?.coerceIn(1, 20) ?: 1
         val id = old?.id ?: Store.newId()
-        val newTimes = times.distinct().sorted()
+        val newTimes = if (asNeeded) emptyList() else times.distinct().sorted()
         // new times or a restarted course count from now: past days are not rewritten as "missed"
-        val freshRules = old == null || restart || newTimes != old.times
+        val chosenDays = weekdays.split(",").mapNotNull { it.toIntOrNull() }.filter { it in 1..7 }.toSet()
+        if (!asNeeded && pattern == 2 && chosenDays.isEmpty()) { error = L.t("অন্তত একটা দিন বেছে নিন", "Choose at least one day"); return }
+        val newWeekdays = if (pattern == 2) chosenDays else emptySet()
+        val newEvery = if (pattern == 1) 2 else 1
+        val keys = newTimes.map { it.toString() }.toSet()
+        val newDoseAt = if (perTime) parseMap(doseAtText).filterKeys { it in keys }.filterValues { it.isNotBlank() } else emptyMap()
+        val newPerTakeAt = if (perTime) parseMap(perTakeAtText).filterKeys { it in keys }
+            .mapValues { number(it.value)?.coerceIn(1, 20) ?: 0 }.filterValues { it > 0 } else emptyMap()
+        val freshRules = old == null || restart || newTimes != old.times || newWeekdays != old.weekdays || newEvery != old.everyDays
         val med = Medicine(
             id = id, profileId = owner, name = n, dose = dose.trim(), times = newTimes,
-            food = food, startDate = if (old == null || restart) LocalDate.now() else old.startDate,
+            food = food, startDate = if (old == null || restart || (newEvery > 1 && newEvery != old.everyDays)) LocalDate.now() else old.startDate,
             days = d, stock = s, perTake = per,
             active = true, lowStockWarned = old?.lowStockWarned == true && s == old.stock,
             photo = photo,
             createdAt = if (freshRules) System.currentTimeMillis() else old!!.createdAt,
+            weekdays = newWeekdays, everyDays = newEvery, doseAt = newDoseAt, perTakeAt = newPerTakeAt,
+            asNeeded = asNeeded,
         )
         if (old != null && old.photo != photo) Photos.delete(context, old.photo)
         old?.let { o ->
@@ -176,7 +203,7 @@ fun EditMedicineScreen(data: SathiData, medicineId: Long?, profileId: Long, done
         }
         Store.update { st -> st.copy(medicines = st.medicines.filterNot { it.id == id } + med) }
         Alarms.rescheduleAll(context)
-        Schedule.firstRing(med, LocalDateTime.now())?.let {
+        if (!asNeeded) Schedule.firstRing(med, LocalDateTime.now())?.let {
             Toast.makeText(context, L.t("প্রথম মনে করাবে: ", "First reminder: ") + whenText(it), Toast.LENGTH_LONG).show()
         }
         done()
@@ -224,6 +251,12 @@ fun EditMedicineScreen(data: SathiData, medicineId: Long?, profileId: Long, done
             OutlinedTextField(dose, { dose = it.take(40) }, singleLine = true, modifier = Modifier.fillMaxWidth(),
                 placeholder = { Text(L.t("যেমন: ১টা, আধা চামচ", "e.g. 1 tablet")) })
 
+            Choice((if (asNeeded) "✓ " else "") + L.t("শুধু দরকার হলে খাবেন (যেমন ব্যথা বা জ্বর হলে)", "Only when needed (pain, fever...)"), asNeeded) {
+                asNeeded = !asNeeded
+            }
+            if (asNeeded) Text(L.t("এর কোনো এলার্ম বাজবে না। খেলে ওষুধ পেজে 'এইমাত্র খেলাম' চাপবেন।",
+                "No alarm for this one. After taking it, tap 'I just took it' on the medicine page."), color = C.muted, fontSize = 14.sp)
+            if (!asNeeded) {
             Label(L.t("কখন খাবেন (চাপ দিয়ে বেছে নিন)", "When (tap to choose)"))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 PRESETS.forEach { t ->
@@ -232,6 +265,45 @@ fun EditMedicineScreen(data: SathiData, medicineId: Long?, profileId: Long, done
                 }
                 times.filter { it !in PRESETS }.sorted().forEach { t -> Choice("✓ " + L.time(t) + "  ✕", true) { times.remove(t) } }
                 Choice("+ " + L.t("অন্য সময়", "Other time"), false) { picking = true }
+            }
+
+            if (times.size > 1) {
+                Choice((if (perTime) "✓ " else "") + L.t("প্রতি বেলায় আলাদা মাত্রা", "A different amount at each time"), perTime) { perTime = !perTime }
+                if (perTime) {
+                    times.sorted().forEach { t ->
+                        val key = t.toString()
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(L.time(t), color = C.text, fontSize = 16.sp, modifier = Modifier.width(96.dp))
+                            OutlinedTextField(parseMap(doseAtText)[key] ?: "", { v -> doseAtText = withEntry(doseAtText, key, v.take(30)) },
+                                singleLine = true, modifier = Modifier.weight(1.4f), label = { Text(L.t("কতটুকু", "Amount")) },
+                                placeholder = { Text(dose.ifBlank { L.t("১টা", "1 tablet") }) })
+                            OutlinedTextField(parseMap(perTakeAtText)[key] ?: "", { v -> perTakeAtText = withEntry(perTakeAtText, key, v.take(2)) },
+                                singleLine = true, modifier = Modifier.weight(1f), label = { Text(L.t("কয়টা", "Count")) },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                        }
+                    }
+                }
+            }
+
+            Label(L.t("কোন দিন খাবেন", "Which days"))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Choice(L.t("প্রতিদিন", "Every day"), pattern == 0) { pattern = 0 }
+                Choice(L.t("একদিন পর পর", "Every other day"), pattern == 1) { pattern = 1 }
+                Choice(L.t("নির্দিষ্ট দিনে", "Chosen days"), pattern == 2) { pattern = 2 }
+            }
+            if (pattern == 2) {
+                // Saturday first, as in Bangladesh
+                val names = listOf(6 to L.t("শনি", "Sat"), 7 to L.t("রবি", "Sun"), 1 to L.t("সোম", "Mon"), 2 to L.t("মঙ্গল", "Tue"),
+                    3 to L.t("বুধ", "Wed"), 4 to L.t("বৃহঃ", "Thu"), 5 to L.t("শুক্র", "Fri"))
+                val chosen = weekdays.split(",").mapNotNull { it.toIntOrNull() }.toSet()
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    names.forEach { (n, label) ->
+                        val on = n in chosen
+                        Choice(label, on) { weekdays = (if (on) chosen - n else chosen + n).sorted().joinToString(",") }
+                    }
+                }
+            }
+            if (pattern == 1) Text(L.t("আজ থেকে শুরু, তারপর একদিন পর পর", "Starting today, then every other day"), color = C.muted, fontSize = 14.sp)
             }
 
             Label(L.t("খাওয়ার আগে না পরে", "Before or after food"))
@@ -355,5 +427,6 @@ private fun Label(text: String) = Text(text, color = C.text, fontSize = 17.sp, f
 private fun Choice(text: String, on: Boolean, onClick: () -> Unit) {
     Text(text, color = if (on) Color.White else C.text, fontSize = 17.sp,
         modifier = Modifier.clip(RoundedCornerShape(50)).background(if (on) C.green else C.card)
-            .clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp))
+            .selectable(selected = on, role = Role.Button, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 10.dp))
 }

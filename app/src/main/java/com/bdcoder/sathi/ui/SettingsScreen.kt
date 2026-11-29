@@ -1,5 +1,7 @@
 package com.bdcoder.sathi.ui
 
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -52,16 +54,16 @@ import com.bdcoder.sathi.update.Updater
 import kotlinx.coroutines.launch
 
 /** Phone makers that stop alarms of apps unless "Autostart" / battery settings allow them. */
-private val STRICT_MAKERS = setOf("xiaomi", "redmi", "poco", "oppo", "realme", "vivo", "iqoo", "oneplus", "huawei", "honor", "infinix", "tecno", "itel")
+internal val STRICT_MAKERS = setOf("xiaomi", "redmi", "poco", "oppo", "realme", "vivo", "iqoo", "oneplus", "huawei", "honor", "infinix", "tecno", "itel")
 
-private fun openFirst(context: Context, intents: List<Intent>): Boolean {
+internal fun openFirst(context: Context, intents: List<Intent>): Boolean {
     for (i in intents) {
         if (runCatching { context.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); true }.getOrDefault(false)) return true
     }
     return false
 }
 
-private fun autostartIntents(context: Context): List<Intent> = listOf(
+internal fun autostartIntents(context: Context): List<Intent> = listOf(
     Intent().setComponent(ComponentName("com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity")),
     Intent().setComponent(ComponentName("com.coloros.safecenter", "com.coloros.safecenter.permission.startup.StartupAppListActivity")),
     Intent().setComponent(ComponentName("com.oppo.safe", "com.oppo.safe.permission.startup.StartupAppListActivity")),
@@ -73,7 +75,7 @@ private fun autostartIntents(context: Context): List<Intent> = listOf(
 )
 
 @Composable
-fun SettingsScreen(data: SathiData, back: () -> Unit, askNotifications: () -> Unit, refresh: Int) {
+fun SettingsScreen(data: SathiData, back: () -> Unit, askNotifications: () -> Unit, refresh: Int, setPin: () -> Unit = {}) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var hasBangla by remember { mutableStateOf<Boolean?>(null) }
@@ -86,6 +88,23 @@ fun SettingsScreen(data: SathiData, back: () -> Unit, askNotifications: () -> Un
     val battery = context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName)
     val strictPhone = Build.MANUFACTURER.lowercase() in STRICT_MAKERS || Build.BRAND.lowercase() in STRICT_MAKERS
     val update by Updater.state.collectAsStateWithLifecycle()
+    var pendingRestore by remember { mutableStateOf<com.bdcoder.sathi.data.Backup.Contents?>(null) }
+    val saveBackup = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+        if (uri != null) scope.launch {
+            val n = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.bdcoder.sathi.data.Backup.export(context, uri) }
+            Toast.makeText(context, if (n != null) L.t("ব্যাকআপ তৈরি হয়েছে", "Backup saved") else L.t("ব্যাকআপ তৈরি করা গেল না", "Could not save the backup"),
+                Toast.LENGTH_LONG).show()
+        }
+    }
+    val openBackup = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            val c = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.bdcoder.sathi.data.Backup.read(context, uri) }
+            if (c == null) Toast.makeText(context, L.t("এটা BD সাথীর ব্যাকআপ ফাইল না", "This is not a BD Sathi backup"), Toast.LENGTH_LONG).show()
+            else pendingRestore = c
+        }
+    }
 
     Column(Modifier.fillMaxSize().background(C.bg)) {
         TopBar(L.t("সেটিংস", "Settings"), onBack = back)
@@ -130,6 +149,13 @@ fun SettingsScreen(data: SathiData, back: () -> Unit, askNotifications: () -> Un
                 }
             }
 
+            val quiet = remember(refresh) { com.bdcoder.sathi.reminder.Volume.tooLow(context) }
+            var raised by remember { mutableStateOf(false) }
+            Status(L.t("এলার্মের ভলিউম", "Alarm volume"), !quiet || raised,
+                L.t("খুব কম, এলার্ম শোনা নাও যেতে পারে", "Very low, the alarm may not be heard")) {
+                com.bdcoder.sathi.reminder.Volume.raise(context)
+                raised = true
+            }
             Status(L.t("নোটিফিকেশন", "Notifications"), notes,
                 L.t("বন্ধ আছে, তাই মনে করাতে পারবে না", "Off, so reminders cannot show"), onFix = askNotifications)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -189,6 +215,62 @@ fun SettingsScreen(data: SathiData, back: () -> Unit, askNotifications: () -> Un
                 }
             }
 
+            Card(Modifier.fillMaxWidth()) {
+                Text(L.t("দেখতে কেমন", "Look"), color = C.text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                Toggle(L.t("সাদা রঙের থিম", "Light theme"), data.lightTheme) { on -> Store.update { it.copy(lightTheme = on) } }
+                Toggle(L.t("বড় লেখা", "Bigger text"), data.bigText) { on -> Store.update { it.copy(bigText = on) } }
+            }
+
+            Card(Modifier.fillMaxWidth()) {
+                Text(L.t("PIN লক", "PIN lock"), color = C.text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                Text(L.t("অন্য কেউ যেন অ্যাপ খুলে কিছু বদলাতে না পারে। এলার্ম PIN ছাড়াই বাজবে।",
+                    "So nobody else can open the app and change things. Alarms still ring without the PIN."),
+                    color = C.muted, fontSize = 15.sp)
+                if (data.pinHash.isEmpty()) {
+                    SmallButton(L.t("PIN চালু করুন", "Turn on PIN"), C.green, setPin)
+                } else {
+                    Text(L.t("✓ PIN চালু আছে", "✓ PIN is on"), color = C.green, fontSize = 15.sp)
+                    androidx.compose.material3.TextButton(onClick = { Store.update { it.copy(pinHash = "") } }) {
+                        Text(L.t("PIN বন্ধ করুন", "Turn off PIN"), color = C.muted)
+                    }
+                }
+            }
+
+            Card(Modifier.fillMaxWidth()) {
+                Text(L.t("ব্যাকআপ", "Backup"), color = C.text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                Text(L.t("ফোন বদলালে বা হারালে যেন সব ওষুধ, ছবি আর ইতিহাস ফেরত পান: একটা ব্যাকআপ ফাইল বানিয়ে Drive বা WhatsApp-এ রেখে দিন।",
+                    "So nothing is lost when you change or lose the phone: save a backup file and keep it on Drive or WhatsApp."),
+                    color = C.muted, fontSize = 15.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SmallButton(L.t("ব্যাকআপ নিন", "Save backup"), C.green) {
+                        runCatching { saveBackup.launch(com.bdcoder.sathi.data.Backup.suggestedName()) }
+                    }
+                    SmallButton(L.t("ফেরত আনুন", "Restore"), C.cardHigh) {
+                        runCatching { openBackup.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) }
+                    }
+                }
+            }
+
+            pendingRestore?.let { c ->
+                androidx.compose.material3.AlertDialog(
+                    onDismissRequest = { pendingRestore = null },
+                    title = { Text(L.t("ব্যাকআপ থেকে ফেরত আনবেন?", "Restore this backup?")) },
+                    text = {
+                        Text(L.t("এতে ${L.digits(c.data.profiles.size.toString())} জন মানুষ আর ${L.digits(c.data.medicines.size.toString())}টা ওষুধ আছে। এই ফোনের এখনকার সব তথ্য এটা দিয়ে বদলে যাবে।",
+                            "It has ${c.data.profiles.size} people and ${c.data.medicines.size} medicines. Everything on this phone now is replaced by it."))
+                    },
+                    confirmButton = {
+                        androidx.compose.material3.TextButton(onClick = {
+                            com.bdcoder.sathi.data.Backup.restore(context, c)
+                            Alarms.rescheduleAll(context)
+                            pendingRestore = null
+                            Toast.makeText(context, L.t("ফেরত আনা হয়েছে", "Restored"), Toast.LENGTH_LONG).show()
+                        }) { Text(L.t("ফেরত আনুন", "Restore"), color = C.green) }
+                    },
+                    dismissButton = { androidx.compose.material3.TextButton(onClick = { pendingRestore = null }) { Text(L.t("বাতিল", "Cancel")) } },
+                )
+            }
+
             if (Updater.enabled) {
                 Card(Modifier.fillMaxWidth()) {
                     Text(L.t("আপডেট", "Updates"), color = C.text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
@@ -203,6 +285,10 @@ fun SettingsScreen(data: SathiData, back: () -> Unit, askNotifications: () -> Un
                         }
                     }
                 }
+            }
+
+            SmallButton(L.t("শুরুর গাইড আবার দেখুন", "Show the setup guide again"), C.cardHigh) {
+                Store.update { it.copy(setupDone = false) }
             }
 
             Card(Modifier.fillMaxWidth()) {
@@ -249,9 +335,9 @@ private fun Status(title: String, ok: Boolean, problem: String, onFix: () -> Uni
 
 @Composable
 private fun Toggle(text: String, on: Boolean, change: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().toggleable(value = on, role = Role.Switch, onValueChange = change), verticalAlignment = Alignment.CenterVertically) {
         Text(text, color = C.text, fontSize = 18.sp, modifier = Modifier.weight(1f))
-        Switch(checked = on, onCheckedChange = change,
+        Switch(checked = on, onCheckedChange = null,
             colors = SwitchDefaults.colors(checkedTrackColor = C.green))
     }
 }

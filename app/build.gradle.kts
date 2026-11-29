@@ -70,6 +70,8 @@ android {
     testOptions {
         unitTests.isReturnDefaultValues = true
         unitTests.isIncludeAndroidResources = true
+        // real photos in tests need more than the default 512 MB
+        unitTests.all { it.maxHeapSize = "1g" }
     }
 }
 
@@ -91,4 +93,8 @@ dependencies {
     // tests only (not in the app): run Android code such as photo saving on the computer
     testImplementation("org.robolectric:robolectric:4.16")
     testImplementation("androidx.test:core:1.6.1")
+    // tests only: render the real screens to pictures (Play Store screenshots)
+    testImplementation(composeBom)
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
 }

@@ -50,16 +50,33 @@ data class Medicine(
     val photo: String? = null,
     /** when it was added (epoch ms); doses before that are not "missed" */
     val createdAt: Long = 0,
+    /** only on these days of the week (1 = Monday ... 7 = Sunday); empty = every day */
+    val weekdays: Set<Int> = emptySet(),
+    /** 1 = every day, 2 = every other day, 3 = every third day... counted from [startDate] */
+    val everyDays: Int = 1,
+    /** a different amount at some times: "08:00" -> "২টা" (else [dose]) */
+    val doseAt: Map<String, String> = emptyMap(),
+    /** tablets off the stock at some times: "08:00" -> 2 (else [perTake]) */
+    val perTakeAt: Map<String, Int> = emptyMap(),
+    /** taken only when needed (pain, fever...): no times, no alarms, an "I just took it" button */
+    val asNeeded: Boolean = false,
 ) {
     /** last day of the course, or null when it has no end */
     val endDate: LocalDate? get() = if (days > 0) startDate.plusDays(days - 1L) else null
 
-    fun runsOn(date: LocalDate): Boolean =
-        active && !date.isBefore(startDate) && (endDate == null || !date.isAfter(endDate))
+    fun runsOn(date: LocalDate): Boolean {
+        if (!active || date.isBefore(startDate) || (endDate != null && date.isAfter(endDate))) return false
+        if (weekdays.isNotEmpty() && date.dayOfWeek.value !in weekdays) return false
+        if (everyDays > 1 && java.time.temporal.ChronoUnit.DAYS.between(startDate, date) % everyDays != 0L) return false
+        return true
+    }
+
+    fun doseFor(time: LocalTime): String = doseAt[time.toString()]?.takeIf { it.isNotBlank() } ?: dose
+    fun perTakeFor(time: LocalTime): Int = perTakeAt[time.toString()]?.takeIf { it > 0 } ?: perTake
 
     /** enough for about three more days or less */
     val lowStock: Boolean
-        get() = stock != null && stock <= (times.size.coerceAtLeast(1) * perTake * 3)
+        get() = stock != null && stock <= (times.sumOf { perTakeFor(it) }.coerceAtLeast(1) * 3)
 
     fun toJson(): JSONObject = JSONObject()
         .put("id", id).put("profileId", profileId).put("name", name).put("dose", dose)
@@ -68,6 +85,9 @@ data class Medicine(
         .put("stock", stock ?: JSONObject.NULL).put("perTake", perTake).put("active", active)
         .put("lowStockWarned", lowStockWarned)
         .put("photo", photo ?: JSONObject.NULL).put("createdAt", createdAt)
+        .put("weekdays", JSONArray(weekdays.sorted())).put("everyDays", everyDays)
+        .put("doseAt", JSONObject(doseAt as Map<*, *>)).put("perTakeAt", JSONObject(perTakeAt as Map<*, *>))
+        .put("asNeeded", asNeeded)
 
     companion object {
         fun from(o: JSONObject): Medicine {
@@ -89,6 +109,11 @@ data class Medicine(
                 lowStockWarned = o.optBoolean("lowStockWarned"),
                 photo = o.optString("photo").takeIf { it.isNotBlank() && !o.isNull("photo") },
                 createdAt = o.optLong("createdAt"),
+                weekdays = o.optJSONArray("weekdays")?.let { a -> (0 until a.length()).map { a.optInt(it) }.filter { it in 1..7 }.toSet() } ?: emptySet(),
+                everyDays = o.optInt("everyDays", 1).coerceIn(1, 60),
+                doseAt = o.optJSONObject("doseAt")?.let { j -> j.keys().asSequence().associateWith { j.optString(it) } } ?: emptyMap(),
+                asNeeded = o.optBoolean("asNeeded"),
+                perTakeAt = o.optJSONObject("perTakeAt")?.let { j -> j.keys().asSequence().associateWith { j.optInt(it) }.filterValues { it > 0 } } ?: emptyMap(),
             )
         }
     }

@@ -54,7 +54,10 @@ object Photos {
         file(context, name).outputStream().use { bmp.compress(Bitmap.CompressFormat.JPEG, 85, it) }
         bmp.recycle()
         name
-    }.getOrNull() // also catches running out of memory: the user simply picks again
+    }.onFailure { lastError = it }.getOrNull() // also catches running out of memory: the user simply picks again
+
+    /** why the last [save] failed (shown in tests and crash reports) */
+    @Volatile var lastError: Throwable? = null
 
     fun load(context: Context, name: String?, maxSide: Int = 600): Bitmap? {
         if (name.isNullOrBlank()) return null

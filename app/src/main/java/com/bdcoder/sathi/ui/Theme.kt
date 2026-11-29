@@ -1,5 +1,7 @@
 package com.bdcoder.sathi.ui
 
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -22,6 +24,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -30,33 +35,69 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-/** Solid colours only. */
+/** One set of solid colours. */
+data class Palette(
+    val bg: Color, val card: Color, val cardHigh: Color, val line: Color, val text: Color, val muted: Color,
+    val green: Color, val greenSoft: Color, val red: Color, val redSoft: Color, val amber: Color, val amberSoft: Color,
+    val blue: Color, val dark: Boolean,
+)
+
+val DarkPalette = Palette(
+    bg = Color(0xFF0F1412), card = Color(0xFF18201C), cardHigh = Color(0xFF212B26), line = Color(0xFF2C3832),
+    text = Color(0xFFF1F5F2), muted = Color(0xFF9AA8A0), green = Color(0xFF16A34A), greenSoft = Color(0xFF1F3B2A),
+    red = Color(0xFFE04848), redSoft = Color(0xFF3D2222), amber = Color(0xFFE5A100), amberSoft = Color(0xFF3B3218),
+    blue = Color(0xFF3B82F6), dark = true,
+)
+
+/** Light colours with strong contrast (dark text on white), easier for some older eyes. */
+val LightPalette = Palette(
+    bg = Color(0xFFF4F6F4), card = Color(0xFFFFFFFF), cardHigh = Color(0xFFE6ECE8), line = Color(0xFFCBD5CE),
+    text = Color(0xFF111814), muted = Color(0xFF4B5852), green = Color(0xFF15803D), greenSoft = Color(0xFFDCF3E3),
+    red = Color(0xFFC62828), redSoft = Color(0xFFFBE0E0), amber = Color(0xFF9A6700), amberSoft = Color(0xFFFFF1CC),
+    blue = Color(0xFF1D4ED8), dark = false,
+)
+
+/** The colours in use (switched by Settings > light theme). Solid colours only. */
 object C {
-    val bg = Color(0xFF0F1412)
-    val card = Color(0xFF18201C)
-    val cardHigh = Color(0xFF212B26)
-    val line = Color(0xFF2C3832)
-    val text = Color(0xFFF1F5F2)
-    val muted = Color(0xFF9AA8A0)
-    val green = Color(0xFF16A34A)
-    val greenSoft = Color(0xFF1F3B2A)
-    val red = Color(0xFFE04848)
-    val redSoft = Color(0xFF3D2222)
-    val amber = Color(0xFFE5A100)
-    val amberSoft = Color(0xFF3B3218)
-    val blue = Color(0xFF3B82F6)
+    var p: Palette by androidx.compose.runtime.mutableStateOf(DarkPalette)
+    val bg get() = p.bg
+    val card get() = p.card
+    val cardHigh get() = p.cardHigh
+    val line get() = p.line
+    val text get() = p.text
+    val muted get() = p.muted
+    val green get() = p.green
+    val greenSoft get() = p.greenSoft
+    val red get() = p.red
+    val redSoft get() = p.redSoft
+    val amber get() = p.amber
+    val amberSoft get() = p.amberSoft
+    val blue get() = p.blue
 }
 
 @Composable
 fun SathiTheme(content: @Composable () -> Unit) {
-    MaterialTheme(
-        colorScheme = darkColorScheme(
+    val data by com.bdcoder.sathi.data.Store.data.collectAsState()
+    C.p = if (data.lightTheme) LightPalette else DarkPalette
+    val scheme = if (data.lightTheme) {
+        androidx.compose.material3.lightColorScheme(
             primary = C.green, onPrimary = Color.White, background = C.bg, surface = C.card,
             onBackground = C.text, onSurface = C.text, surfaceVariant = C.cardHigh,
             onSurfaceVariant = C.muted, error = C.red, outline = C.line,
-        ),
-        content = content,
-    )
+        )
+    } else {
+        darkColorScheme(
+            primary = C.green, onPrimary = Color.White, background = C.bg, surface = C.card,
+            onBackground = C.text, onSurface = C.text, surfaceVariant = C.cardHigh,
+            onSurfaceVariant = C.muted, error = C.red, outline = C.line,
+        )
+    }
+    // "bigger text": every size grows by a quarter, on top of the phone's own font size
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val scaled = androidx.compose.ui.unit.Density(density.density, density.fontScale * if (data.bigText) 1.25f else 1f)
+    androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides scaled) {
+        MaterialTheme(colorScheme = scheme, content = content)
+    }
 }
 
 @Composable
@@ -66,12 +107,15 @@ fun TopBar(title: String, onBack: (() -> Unit)?, actions: @Composable RowScope.(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (onBack != null) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, tint = C.text) }
+            IconButton(onClick = onBack) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = com.bdcoder.sathi.L.t("পিছনে", "Back"), tint = C.text)
+            }
         } else {
             Box(Modifier.padding(start = 8.dp))
         }
         Text(title, color = C.text, fontSize = 22.sp, fontWeight = FontWeight.Bold,
-            modifier = Modifier.weight(1f).padding(start = 4.dp))
+            // page titles are headings, so TalkBack users can jump between them
+            modifier = Modifier.weight(1f).padding(start = 4.dp).semantics { heading() })
         actions()
     }
 }

@@ -179,7 +179,7 @@ class AlarmActivity : ComponentActivity() {
             Text(L.time(due.time), color = C.muted, fontSize = 20.sp)
             if (person.isNotBlank() && person != "নিজে") Text(person, color = C.green, fontSize = 28.sp, fontWeight = FontWeight.Bold)
             Text(med.name, color = C.text, fontSize = 36.sp, fontWeight = FontWeight.Black, textAlign = TextAlign.Center)
-            val detail = listOf(med.dose, L.food(med.food)).filter { it.isNotBlank() }.joinToString(" · ")
+            val detail = listOf(med.doseFor(due.time), L.food(med.food)).filter { it.isNotBlank() }.joinToString(" · ")
             if (detail.isNotBlank()) Text(detail, color = C.text, fontSize = 22.sp, textAlign = TextAlign.Center)
             val shown = photo
             if (shown != null) {
@@ -209,7 +209,7 @@ class AlarmActivity : ComponentActivity() {
                     refresh++
                 }) { Text(L.t("আজ বাদ দিন", "Skip this time"), color = C.muted, fontSize = 19.sp) }
                 TextButton(onClick = {
-                    Voice.say(this@AlarmActivity, L.speech(person, med.name, med.dose, med.food, data.bangla), data.bangla, data.speechRate)
+                    Voice.say(this@AlarmActivity, L.speech(person, med.name, med.doseFor(due.time), med.food, data.bangla), data.bangla, data.speechRate)
                 }) { Text(L.t("🔊 আবার শুনুন", "🔊 Say it again"), color = C.green, fontSize = 19.sp) }
             }
         }

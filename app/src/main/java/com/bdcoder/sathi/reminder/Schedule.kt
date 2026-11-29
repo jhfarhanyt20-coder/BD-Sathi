@@ -23,8 +23,13 @@ object Schedule {
         if (!time.isAfter(now.toLocalTime())) day = day.plusDays(1)
         if (day.isBefore(medicine.startDate)) day = medicine.startDate
         val end = medicine.endDate
-        if (end != null && day.isAfter(end)) return null
-        return LocalDateTime.of(day, time)
+        // the next day the medicine is taken (some days of the week, every other day...)
+        repeat(400) {
+            if (end != null && day.isAfter(end)) return null
+            if (medicine.runsOn(day)) return LocalDateTime.of(day, time)
+            day = day.plusDays(1)
+        }
+        return null
     }
 
     enum class State { DONE, SKIPPED, DUE, MISSED, LATER, SKIPPED_BEFORE_START }

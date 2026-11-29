@@ -22,6 +22,7 @@ import com.bdcoder.sathi.L
 import com.bdcoder.sathi.data.SathiData
 import com.bdcoder.sathi.reminder.Schedule
 import java.time.LocalDateTime
+import kotlinx.coroutines.launch
 import java.time.format.TextStyle
 import java.util.Locale
 
@@ -34,11 +35,34 @@ fun HistoryScreen(data: SathiData, profileId: Long, back: () -> Unit) {
         TopBar(L.t("গত ৭ দিন", "Last 7 days") + if (person.isNotBlank()) " · $person" else "", onBack = back)
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            val context = androidx.compose.ui.platform.LocalContext.current
+            val scope = androidx.compose.runtime.rememberCoroutineScope()
+            Card(Modifier.fillMaxWidth(), color = C.greenSoft) {
+                Text(L.t("ডাক্তারকে দেখান", "Show the doctor"), color = C.text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Text(L.t("গত ৩০ দিনের হিসাব PDF করে WhatsApp-এ পাঠান বা প্রিন্ট করুন।",
+                    "The last 30 days as a PDF to send on WhatsApp or print."), color = C.muted, fontSize = 15.sp)
+                SmallButton(L.t("৩০ দিনের হিসাব পাঠান", "Share 30-day report"), C.green) {
+                    scope.launch {
+                        val file = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                            runCatching {
+                                com.bdcoder.sathi.data.Report.pdf(context,
+                                    com.bdcoder.sathi.data.Report.lines(data, profileId, 30, LocalDateTime.now()))
+                            }.getOrNull()
+                        }
+                        if (file != null) runCatching { com.bdcoder.sathi.data.Report.share(context, file) }
+                        else android.widget.Toast.makeText(context, L.t("হিসাব তৈরি করা গেল না", "Could not make the report"),
+                            android.widget.Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
             var shown = 0
             for (back in 0 until 7) {
                 val date = now.toLocalDate().minusDays(back.toLong())
                 val doses = Schedule.day(data, profileId, date, now).filter { it.state != Schedule.State.LATER }
-                if (doses.isEmpty()) continue
+                // "when needed" medicines: every time it was taken that day
+                val extra = data.logs.filter { l -> l.date == date && l.status == com.bdcoder.sathi.data.DoseStatus.TAKEN &&
+                    data.medicine(l.medicineId)?.let { it.asNeeded && it.profileId == profileId } == true }.sortedBy { it.time }
+                if (doses.isEmpty() && extra.isEmpty()) continue
                 shown++
                 val taken = doses.count { it.state == Schedule.State.DONE }
                 val title = when (back) {
@@ -65,6 +89,14 @@ fun HistoryScreen(data: SathiData, profileId: Long, back: () -> Unit) {
                             Text("${L.time(d.time)}  ${d.medicine.name}", color = C.text, fontSize = 16.sp,
                                 modifier = Modifier.weight(1f).padding(start = 10.dp))
                             Text(label, color = color, fontSize = 15.sp)
+                        }
+                    }
+                    extra.forEach { l ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Dot(C.blue)
+                            Text("${L.time(l.time)}  ${data.medicine(l.medicineId)?.name ?: ""}", color = C.text, fontSize = 16.sp,
+                                modifier = Modifier.weight(1f).padding(start = 10.dp))
+                            Text(L.t("দরকারে খেয়েছেন", "Taken when needed"), color = C.blue, fontSize = 15.sp)
                         }
                     }
                 }

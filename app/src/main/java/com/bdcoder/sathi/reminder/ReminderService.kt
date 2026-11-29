@@ -69,6 +69,8 @@ class ReminderService : Service() {
     private var job: Job? = null
     private var player: MediaPlayer? = null
     private var wake: PowerManager.WakeLock? = null
+    /** the alarm volume before we lifted it from 0 (put back when done) */
+    private var oldVolume: Int? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -90,6 +92,7 @@ class ReminderService : Service() {
         // medId 0 is the Settings test (a sample medicine that is not saved)
         if (medId >= 0 && time != null) doses += Dose(medId, time, date)
         wakeScreen()
+        if (oldVolume == null) oldVolume = Volume.liftIfSilent(this)
         if (job?.isActive != true) job = scope.launch { ring() }
         return START_NOT_STICKY
     }
@@ -123,7 +126,7 @@ class ReminderService : Service() {
                 val profile = data.profile(med.profileId)
                 profile?.voiceFile?.let { VoiceClips.file(this, it) }?.takeIf { it.isFile }?.let { play(it.path) }
                 if (open().none { it == d }) continue
-                speak(L.speech(profile?.name ?: "", med.name, med.dose, med.food, data.bangla), data.bangla, data.speechRate)
+                speak(L.speech(profile?.name ?: "", med.name, med.doseFor(d.time), med.food, data.bangla), data.bangla, data.speechRate)
             }
             if (round < ROUNDS) delay(GAP_MS)
         }
@@ -194,6 +197,8 @@ class ReminderService : Service() {
     private fun finishAll() {
         job?.cancel()
         stopPlayer()
+        Volume.restore(this, oldVolume)
+        oldVolume = null
         runCatching { wake?.takeIf { it.isHeld }?.release() }
         if (current === this) current = null
         stopForeground(STOP_FOREGROUND_REMOVE)

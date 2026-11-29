@@ -13,6 +13,9 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.material3.Text
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.bdcoder.sathi.data.Store
 import com.bdcoder.sathi.reminder.Alarms
@@ -31,6 +34,8 @@ import kotlinx.coroutines.launch
 class MainActivity : ComponentActivity() {
     /** bumps when the app comes back, so permission cards refresh */
     private var resumed by mutableIntStateOf(0)
+    /** the PIN was entered since the app came to the front */
+    private var unlocked by mutableStateOf(false)
 
     private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) { resumed++ }
 
@@ -41,7 +46,9 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Store.init(this)
-        if (savedInstanceState == null && !Notifier.allowed(this)) requestNotifications()
+        Store.afterUnlock(this)
+        // (the first-run guide asks for notifications itself)
+        if (savedInstanceState == null && Store.current.setupDone && !Notifier.allowed(this)) requestNotifications()
 
         setContent {
             SathiTheme {
@@ -52,9 +59,32 @@ class MainActivity : ComponentActivity() {
                 var profile by rememberSaveable { mutableLongStateOf(-1L) }
                 val profileId = data.profiles.firstOrNull { it.id == profile }?.id ?: data.profiles.firstOrNull()?.id ?: -1L
                 resumed // read so the screen recomposes after returning from Android settings
+                val view = androidx.compose.ui.platform.LocalView.current
+                androidx.compose.runtime.SideEffect {
+                    // status bar follows the light / dark colours
+                    window.statusBarColor = com.bdcoder.sathi.ui.C.bg.toArgb()
+                    window.navigationBarColor = com.bdcoder.sathi.ui.C.bg.toArgb()
+                    androidx.core.view.WindowCompat.getInsetsController(window, view).apply {
+                        isAppearanceLightStatusBars = !com.bdcoder.sathi.ui.C.p.dark
+                        isAppearanceLightNavigationBars = !com.bdcoder.sathi.ui.C.p.dark
+                    }
+                }
+                if (data.pinHash.isNotEmpty() && !unlocked) {
+                    com.bdcoder.sathi.ui.PinPad(L.t("PIN দিন", "Enter your PIN"), L.t("BD সাথী খুলতে", "To open BD Sathi"),
+                        check = { pin -> com.bdcoder.sathi.data.Pin.matches(data.pinHash, pin).also { if (it) unlocked = true } }) {
+                        Text(L.t("PIN ভুলে গেলে: ফোনের Settings > Apps > BD সাথী > Storage > Clear data। এতে সব তথ্য মুছে যাবে, তাই আগে ব্যাকআপ রাখুন। মনে করানো PIN ছাড়াও বাজবে।",
+                            "Forgot the PIN: phone Settings > Apps > BD Sathi > Storage > Clear data. This deletes everything, so keep a backup. Reminders ring without the PIN."),
+                            color = com.bdcoder.sathi.ui.C.muted, fontSize = 13.sp)
+                    }
+                    return@SathiTheme
+                }
+                if (!data.setupDone) {
+                    com.bdcoder.sathi.ui.SetupScreen(data, askNotifications = ::requestNotifications, refresh = resumed) { screen = "home" }
+                    return@SathiTheme
+                }
 
                 BackHandler(enabled = screen != "home") {
-                    screen = when (screen) { "edit", "history" -> "medicine"; else -> "home" }
+                    screen = when (screen) { "edit", "history", "report" -> "medicine"; "pin" -> "settings"; else -> "home" }
                 }
                 when (screen) {
                     "medicine" -> MedicineScreen(data, profileId,
@@ -65,9 +95,39 @@ class MainActivity : ComponentActivity() {
                         history = { screen = "history" })
                     "edit" -> EditMedicineScreen(data, editId.takeIf { it >= 0 }, profileId) { screen = "medicine" }
                     "history" -> HistoryScreen(data, profileId) { screen = "medicine" }
-                    "settings" -> SettingsScreen(data, back = { screen = "home" }, askNotifications = ::requestNotifications, refresh = resumed)
+                    "settings" -> SettingsScreen(data, back = { screen = "home" }, askNotifications = ::requestNotifications, refresh = resumed,
+                        setPin = { screen = "pin" })
+                    "pin" -> PinSetup { screen = "settings" }
                     else -> HomeScreen(data, open = { if (it == Category.MEDICINE) screen = "medicine" }, settings = { screen = "settings" })
                 }
+            }
+        }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // the PIN is asked again next time the app comes to the front
+        unlocked = false
+    }
+
+    /** Choose a PIN: type it twice. */
+    @androidx.compose.runtime.Composable
+    private fun PinSetup(done: () -> Unit) {
+        var first by androidx.compose.runtime.remember { mutableStateOf("") }
+        androidx.compose.runtime.key(first.isEmpty()) {
+            if (first.isEmpty()) {
+                com.bdcoder.sathi.ui.PinPad(L.t("নতুন PIN", "New PIN"), L.t("৪ থেকে ৮টা সংখ্যা দিন", "Enter 4 to 8 digits"),
+                    check = { pin -> first = pin; true })
+            } else {
+                com.bdcoder.sathi.ui.PinPad(L.t("আবার দিন", "Once more"), L.t("একই PIN আবার দিন", "Enter the same PIN again"),
+                    check = { pin ->
+                        if (pin == first) {
+                            Store.update { it.copy(pinHash = com.bdcoder.sathi.data.Pin.hash(pin)) }
+                            unlocked = true
+                            done()
+                            true
+                        } else { first = ""; false }
+                    })
             }
         }
     }
