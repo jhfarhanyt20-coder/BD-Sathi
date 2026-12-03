@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -175,6 +176,21 @@ fun Tabs(labels: List<String>, icons: List<androidx.compose.ui.graphics.vector.I
             }
         }
     }
+}
+
+/**
+ * The most a dialog's scrolling content may take: it shrinks while the keyboard is open,
+ * so the Save and Cancel buttons stay above the keyboard instead of hiding under it.
+ */
+@Composable
+fun dialogMax(): androidx.compose.ui.unit.Dp {
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val screen = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp
+    val ime = with(density) { androidx.compose.foundation.layout.WindowInsets.ime.getBottom(this).toDp() }
+    // the dialog's own window gets smaller when the keyboard opens (the keyboard height is not told to dialogs)
+    val window = with(density) { androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.height.toDp() }
+    val room = minOf(screen - ime, if (window > 0.dp) window else screen)
+    return (room - 300.dp).coerceIn(140.dp, 520.dp)
 }
 
 @Composable

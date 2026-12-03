@@ -163,7 +163,7 @@ fun ProfileDialog(profile: Profile?, close: () -> Unit, created: (Long) -> Unit)
         onDismissRequest = ::cancel,
         title = { Text(if (profile == null) L.t("কার ওষুধ?", "Whose medicine?") else L.t("বদলান", "Edit")) },
         text = {
-            Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()),
+            Column(Modifier.heightIn(max = dialogMax()).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     (listOf("নিজে") + Profile.RELATIONS).forEach { r ->

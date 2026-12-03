@@ -54,6 +54,30 @@ class HisabStoreTest {
         assertEquals(listOf(b), HisabStore.current.entries.map { it.ledgerId })
     }
 
+    @Test fun setDayReplacesThatDayAndDeleteKeepsWorkers() {
+        HisabStore.init(context)
+        val c = HisabStore.add(Ledger(0, Book.CONTRACTOR, "রহিম ঠিকাদার"))
+        val w = HisabStore.add(Ledger(0, Book.HAJIRA, "করিম", rate = 70000, parentId = c))
+        val worker = HisabStore.current.ledger(w)!!
+        val day = LocalDate.of(2026, 12, 3)
+        HisabStore.setDay(worker, day, 1.0, false, 50000)
+        // changed the same day: absent, took 300: the earlier present + 500 are replaced
+        HisabStore.setDay(worker, day, 0.0, true, 30000)
+        val es = HisabStore.current.entriesOf(w)
+        assertEquals(setOf(Kind.ABSENT, Kind.OUT), es.map { it.kind }.toSet())
+        assertEquals(-30000L, Money.totals(Book.HAJIRA, es).balance)
+        HisabStore.setDay(worker, day.plusDays(1), 0.5, false, 0)
+        assertEquals(35000L, HisabStore.current.entriesOf(w).single { it.kind == Kind.BILL }.amount)
+
+        val job = HisabStore.saveJob(Job(0, c, road = "৫"))
+        HisabStore.saveMeasure(Measure(0, job, "সিলিং", 100.0))
+        assertEquals(listOf(w), HisabStore.current.workersOf(c).map { it.id })
+        HisabStore.deleteLedger(c)
+        // the worker stays (on their own); the contractor's jobs go
+        assertEquals(0L, HisabStore.current.ledger(w)!!.parentId)
+        assertTrue(HisabStore.current.jobs.isEmpty() && HisabStore.current.measures.isEmpty())
+    }
+
     @Test fun backupCarriesTheAccounts() {
         Store.init(context); HisabStore.init(context)
         val id = HisabStore.addLedger(Book.SAVINGS, "সমিতি", "", 1000000)

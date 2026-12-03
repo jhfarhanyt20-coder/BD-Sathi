@@ -24,6 +24,9 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Engineering
 import androidx.compose.material.icons.filled.Construction
 import androidx.compose.material.icons.filled.Payments
@@ -106,7 +109,7 @@ object HisabWords {
     }
 
     fun about(b: Book, bn: Boolean = L.bn): String = when (b) {
-        Book.CONTRACTOR -> if (bn) "প্রতি ঠিকাদার বা কাজের আলাদা খাতা: কাজের বিল, কত দিলেন, কত বাকি।" else "A ledger per contractor or job: bills, paid, still to pay."
+        Book.CONTRACTOR -> if (bn) "প্রতি ঠিকাদারের আলাদা খাতা: কোথায় কী কাজ, মালিক কে, আর তার নিচে মিস্ত্রি-শ্রমিকদের হাজিরা।" else "A ledger per contractor: where, what work, the owner, and the masons' and workers' wages under them."
         Book.HAJIRA -> if (bn) "মিস্ত্রি বা শ্রমিকের আলাদা খাতা: দিনের হাজিরা একবার বসান, প্রতিদিন হাজিরা দিন, যেদিন যত টাকা নিল লিখুন। কত পাওনা নিজে থেকে গোনা হবে, শেষ দিনে হিসাব ক্লোজ করুন।"
             else "A ledger per mason or worker: set the daily wage once, add each day worked and money taken. What is still owed is counted for you; close the account on the last day."
         Book.PERSONAL -> if (bn) "নিজের বা সংসারের আয় আর খরচ: আজ কত কামালেন, কত খরচ, কত থাকল; মাসের হিসাবও।" else "Your own or the household's income and spending: earned, spent and left today, and by month."
@@ -116,7 +119,7 @@ object HisabWords {
     }
 
     fun newLedger(b: Book, bn: Boolean = L.bn): String = when (b) {
-        Book.CONTRACTOR -> if (bn) "নতুন ঠিকাদার / কাজ" else "New contractor / job"
+        Book.CONTRACTOR -> if (bn) "নতুন ঠিকাদার" else "New contractor"
         Book.HAJIRA -> if (bn) "নতুন মিস্ত্রি / শ্রমিক" else "New worker"
         Book.PERSONAL -> if (bn) "নতুন খাতা" else "New ledger"
         Book.DUES -> if (bn) "নতুন মানুষ" else "New person"
@@ -125,8 +128,8 @@ object HisabWords {
     }
 
     fun nameHint(b: Book, bn: Boolean = L.bn): String = when (b) {
-        Book.CONTRACTOR -> if (bn) "নাম, যেমন: রহিম মিস্ত্রি / বাড়ির ছাদ" else "Name, e.g. Rahim mason / roof work"
-        Book.HAJIRA -> if (bn) "নাম, যেমন: করিম মিস্ত্রি / নিজে" else "Name, e.g. Karim mason / Me"
+        Book.CONTRACTOR -> if (bn) "ঠিকাদারের নাম" else "Contractor's name"
+        Book.HAJIRA -> if (bn) "মিস্ত্রি / শ্রমিকের নাম" else "Mason's / worker's name"
         Book.PERSONAL -> if (bn) "নাম, যেমন: সংসার / নিজে" else "Name, e.g. Household / Me"
         Book.DUES -> if (bn) "মানুষের নাম" else "Person's name"
         Book.SHOPPING -> if (bn) "নাম, যেমন: মাসের বাজার / মুদি দোকান" else "Name, e.g. Monthly shopping / grocer"
@@ -148,11 +151,13 @@ object HisabWords {
             Kind.BILL -> if (bn) "কাজের বিল" else "Work bill"
             Kind.OUT -> if (bn) "টাকা দিলাম" else "I paid"
             Kind.IN -> if (bn) "ফেরত পেলাম" else "Got back"
+            Kind.ABSENT -> ""
         }
         Book.HAJIRA -> when (k) {
             Kind.BILL -> if (bn) "হাজিরা" else "Day's wage"
             Kind.OUT -> if (bn) "টাকা নেওয়া" else "Money taken"
             Kind.IN -> if (bn) "ফেরত দেওয়া" else "Paid back"
+            Kind.ABSENT -> if (bn) "অনুপস্থিত" else "Absent"
         }
         Book.PERSONAL -> if (k == Kind.IN) (if (bn) "আয়" else "Income") else (if (bn) "খরচ" else "Spent")
         Book.DUES -> if (k == Kind.OUT) (if (bn) "আমি দিলাম" else "I gave") else (if (bn) "আমি পেলাম" else "I got")
@@ -219,15 +224,25 @@ object HisabWords {
         val t = Money.totals(ledger.book, entries)
         val lines = mutableListOf<String>()
         lines += "${book(ledger.book, bn)}: ${ledger.name}"
-        if (ledger.note.isNotBlank()) lines += ledger.note
+        listOf(ledger.phone, ledger.note)
+            .filter { it.isNotBlank() }.forEach { lines += it }
         lines += ""
-        Money.running(ledger.book, entries).reversed().forEach { (e, _) ->
+        if (ledger.book == Book.HAJIRA) {
+            Money.dayRows(entries).reversed().forEach { r ->
+                val mark = when { r.absent -> "A"; r.days == 0.5 -> "½"; r.days > 0 -> "P"; else -> "-" }
+                lines += "${date(r.date, bn)}  $mark" + (if (r.wage > 0) "  ${if (bn) "হাজিরা" else "wage"} ${Money.format(r.wage, bn)}" else "") +
+                    (if (r.taken > 0) "  ${if (bn) "নিল" else "took"} ${Money.format(r.taken, bn)}" else "") +
+                    "  ${if (bn) "পাওনা" else "owed"} ${Money.format(r.owedAfter, bn)}"
+            }
+            lines += ""
+            lines += (if (bn) "অনুপস্থিত: " else "Absent: ") + L.digits(Money.daysAbsent(entries).toString(), bn) + (if (bn) " দিন" else " days")
+        } else Money.running(ledger.book, entries).reversed().forEach { (e, _) ->
             lines += "${date(e.date, bn)}  ${kind(ledger.book, e.kind, bn)}  ${Money.taka(e.amount, bn)}" +
                 if (e.note.isNotBlank()) "  (${e.note})" else ""
         }
         lines += ""
         for (k in kinds(ledger.book)) {
-            val sum = when (k) { Kind.IN -> t.inSum; Kind.OUT -> t.outSum; Kind.BILL -> t.billSum }
+            val sum = when (k) { Kind.IN -> t.inSum; Kind.OUT -> t.outSum; Kind.BILL -> t.billSum; Kind.ABSENT -> 0L }
             lines += "${if (bn) "মোট" else "Total"} ${kind(ledger.book, k, bn)}: ${Money.taka(sum, bn)}"
         }
         if (ledger.book == Book.HAJIRA) lines += daysLine(ledger, entries, bn)
@@ -239,7 +254,7 @@ object HisabWords {
     }
 }
 
-private fun moneyColor(good: Boolean?): Color = when (good) { true -> C.green; false -> C.red; null -> C.text }
+internal fun moneyColor(good: Boolean?): Color = when (good) { true -> C.green; false -> C.red; null -> C.text }
 
 /**
  * The accounts part. [tab] below 0: the menu, one big picture tile per book.
@@ -278,7 +293,18 @@ fun HisabScreen(data: HisabData, tab: Int, selectTab: (Int) -> Unit, back: () ->
                     Card(Modifier.fillMaxWidth(), color = if (l.closedOn != null) C.cardHigh else C.card, onClick = { open(l.id) }) {
                         Text(l.name, color = C.text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                         l.closedOn?.let { Text(L.t("ক্লোজ হয়েছে ", "Closed on ") + HisabWords.date(it), color = C.muted, fontSize = 14.sp) }
-                        if (book == Book.HAJIRA) Text(HisabWords.daysLine(l, entries), color = C.muted, fontSize = 15.sp)
+                        if (book == Book.HAJIRA) {
+                            data.ledger(l.parentId)?.let { Text(L.t("ঠিকাদার: ", "Contractor: ") + it.name, color = C.muted, fontSize = 15.sp) }
+                            Text(HisabWords.daysLine(l, entries), color = C.muted, fontSize = 15.sp)
+                        }
+                        if (book == Book.CONTRACTOR) {
+                            data.jobsOf(l.id).takeIf { it.isNotEmpty() }?.let { j ->
+                                Text(L.t("${L.digits(j.size.toString())}টা বাড়ির কাজ", "${j.size} jobs"), color = C.muted, fontSize = 15.sp)
+                            }
+                            val w = data.workersOf(l.id)
+                            if (w.isNotEmpty()) Text(L.t("${L.digits(w.size.toString())} জন মিস্ত্রি-শ্রমিক · পাওনা ", "${w.size} workers · owed ") +
+                                Money.taka(w.sumOf { Money.totals(data, it).balance.coerceAtLeast(0) }, L.bn), color = C.text, fontSize = 15.sp)
+                        }
                         if (l.note.isNotBlank()) Text(l.note, color = C.muted, fontSize = 14.sp, maxLines = 1)
                         Text(HisabWords.balance(l.book, t.balance), color = moneyColor(HisabWords.good(l.book, t.balance)),
                             fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
@@ -309,7 +335,7 @@ fun HisabScreen(data: HisabData, tab: Int, selectTab: (Int) -> Unit, back: () ->
             modifier = Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(20.dp),
         )
     }
-    if (adding) LedgerDialog(book, null, close = { adding = false }) { open(it) }
+    if (adding) LedgerDialog(book, null, data, close = { adding = false }) { open(it) }
 }
 
 /** The accounts menu: a big tile per book, with its name and its main number. */
@@ -400,8 +426,15 @@ private fun SumLine(label: String, paisa: Long, color: Color = C.text) {
 
 /** One person's or project's own ledger: totals, add buttons, every entry with the balance after it. */
 @Composable
-fun LedgerScreen(data: HisabData, ledgerId: Long, back: () -> Unit) {
+fun LedgerScreen(data: HisabData, ledgerId: Long, back: () -> Unit, open: (Long) -> Unit = {},
+                 ctab: Int = 0, selectCtab: (Int) -> Unit = {}, openJob: (Long) -> Unit = {}) {
     val ledger = data.ledger(ledgerId) ?: run { androidx.compose.runtime.LaunchedEffect(Unit) { back() }; return }
+    if (ledger.book == Book.HAJIRA) {
+        var editWorker by remember { mutableStateOf(false) }
+        WorkerScreen(data, ledger, back, edit = { editWorker = true })
+        if (editWorker) LedgerDialog(Book.HAJIRA, ledger, data, close = { editWorker = false }) {}
+        return
+    }
     val context = LocalContext.current
     val book = ledger.book
     val entries = data.entriesOf(ledger.id)
@@ -410,9 +443,14 @@ fun LedgerScreen(data: HisabData, ledgerId: Long, back: () -> Unit) {
     var editing by remember { mutableStateOf<Entry?>(null) }
     var editLedger by remember { mutableStateOf(false) }
     var closing by remember { mutableStateOf(false) }
+    var addWorker by remember { mutableStateOf(false) }
+    var addJob by remember { mutableStateOf(false) }
 
     Column(Modifier.fillMaxSize().background(C.bg)) {
         TopBar(ledger.name, onBack = back) {
+            if (ledger.phone.isNotBlank()) IconButton(onClick = { dial(context, ledger.phone) }) {
+                Icon(Icons.Filled.Call, contentDescription = L.t("কল করুন", "Call"), tint = C.green)
+            }
             IconButton(onClick = {
                 val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain")
                     .putExtra(android.content.Intent.EXTRA_TEXT, HisabWords.statement(data, ledger))
@@ -422,11 +460,12 @@ fun LedgerScreen(data: HisabData, ledgerId: Long, back: () -> Unit) {
         }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            item {
+            // a contractor's money summary sits in its "টাকা" tab
+            if (book != Book.CONTRACTOR) item {
                 Card(Modifier.fillMaxWidth(), color = C.cardHigh) {
                     Text(HisabWords.book(book) + if (ledger.note.isNotBlank()) " · ${ledger.note}" else "", color = C.muted, fontSize = 14.sp)
                     for (k in HisabWords.kinds(book)) {
-                        val sum = when (k) { Kind.IN -> t.inSum; Kind.OUT -> t.outSum; Kind.BILL -> t.billSum }
+                        val sum = when (k) { Kind.IN -> t.inSum; Kind.OUT -> t.outSum; Kind.BILL -> t.billSum; Kind.ABSENT -> 0L }
                         // money back from a contractor or a shop is rare: only shown once there is some
                         if ((book == Book.CONTRACTOR || book == Book.SHOPPING) && k == Kind.IN && sum == 0L) continue
                         SumLine(L.t("মোট ", "Total ") + HisabWords.kind(book, k), sum)
@@ -446,6 +485,50 @@ fun LedgerScreen(data: HisabData, ledgerId: Long, back: () -> Unit) {
                     }
                 }
             }
+            if (book == Book.CONTRACTOR) {
+                val about = listOfNotNull(
+                    ledger.phone.takeIf { it.isNotBlank() }?.let { L.t("মোবাইল: ", "Mobile: ") + L.digits(it) },
+                    ledger.note.takeIf { it.isNotBlank() },
+                )
+                if (about.isNotEmpty()) item {
+                    Card(Modifier.fillMaxWidth()) { about.forEach { Text(it, color = C.text, fontSize = 16.sp) } }
+                }
+                item {
+                    Tabs(listOf(L.t("মিস্ত্রি", "Masons"), L.t("কাজ (বাড়ি)", "Jobs (houses)"), L.t("টাকা", "Money")),
+                        listOf(Icons.Filled.Groups, Icons.Filled.Home, Icons.Filled.Payments), ctab.coerceIn(0, 2), C.blue,
+                        columns = 3, select = selectCtab)
+                }
+                if (ctab == 0) {
+                    val workers = data.workersOf(ledger.id).sortedBy { it.closedOn != null }
+                    if (workers.isEmpty()) item {
+                        Text(L.t("এই ঠিকাদারের কোনো মিস্ত্রি-শ্রমিক এখনো যোগ করা হয়নি।", "No mason or worker added for this contractor yet."),
+                            color = C.muted, fontSize = 16.sp)
+                    }
+                    items(workers, key = { "w" + it.id }) { w -> WorkerCard(data, w, open = { open(w.id) }) }
+                    item { SmallButton("+ " + L.t("মিস্ত্রি / শ্রমিক যোগ করুন", "Add a mason / worker"), C.blue) { addWorker = true } }
+                }
+                if (ctab == 1) {
+                    val jobs = data.jobsOf(ledger.id).sortedWith(compareBy<com.bdcoder.sathi.data.Job> { it.closedOn != null }.thenByDescending { it.createdAt })
+                    if (jobs.isEmpty()) item {
+                        Text(L.t("কোন বাড়িতে কাজ নিলেন লিখুন: রোড, বাসা নম্বর, কার কাজ। ভেতরে দেওয়াল, সিলিং, গ্রিলের মাপ রাখা যাবে।",
+                            "Write which house the job is: road, house number, whose work. Inside, keep wall, ceiling and grill sizes."),
+                            color = C.muted, fontSize = 16.sp)
+                    }
+                    items(jobs, key = { "j" + it.id }) { j -> JobCard(data, j) { openJob(j.id) } }
+                    item { SmallButton("+ " + L.t("নতুন বাড়ির কাজ", "New job"), C.blue) { addJob = true } }
+                }
+            }
+            if (book != Book.CONTRACTOR || ctab == 2) {
+            if (book == Book.CONTRACTOR) item {
+                Card(Modifier.fillMaxWidth(), color = C.cardHigh) {
+                    Text(L.t("ঠিকাদারের নিজের বিল আর দেওয়া টাকা", "The contractor's own bills and payments"), color = C.muted, fontSize = 14.sp)
+                    SumLine(L.t("মোট কাজের বিল", "Total work bills"), t.billSum)
+                    SumLine(L.t("মোট টাকা দিলাম", "Total paid"), t.outSum)
+                    if (t.inSum > 0) SumLine(L.t("মোট ফেরত পেলাম", "Total got back"), t.inSum)
+                    Text(HisabWords.balance(book, t.balance), color = moneyColor(HisabWords.good(book, t.balance)),
+                        fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                }
+            }
             ledger.closedOn?.let { closed ->
                 item {
                     Card(Modifier.fillMaxWidth(), color = C.greenSoft) {
@@ -460,7 +543,7 @@ fun LedgerScreen(data: HisabData, ledgerId: Long, back: () -> Unit) {
                     HisabWords.kinds(book).forEach { k ->
                         Text("+ " + HisabWords.kind(book, k), color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(12.dp))
-                                .background(when (k) { Kind.IN -> C.green; Kind.OUT -> if (book == Book.DUES || book == Book.CONTRACTOR || book == Book.HAJIRA) C.blue else C.red; Kind.BILL -> C.amber })
+                                .background(when (k) { Kind.IN -> C.green; Kind.OUT -> if (book == Book.DUES || book == Book.CONTRACTOR || book == Book.HAJIRA) C.blue else C.red; Kind.BILL, Kind.ABSENT -> C.amber })
                                 .clickable { newKind = k }.padding(horizontal = 8.dp, vertical = 14.dp),
                             textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                     }
@@ -480,7 +563,7 @@ fun LedgerScreen(data: HisabData, ledgerId: Long, back: () -> Unit) {
                             Text(HisabWords.date(e.date) + if (e.note.isNotBlank()) " · ${e.note}" else "", color = C.muted, fontSize = 14.sp)
                         }
                         Column(horizontalAlignment = Alignment.End) {
-                            Text(Money.taka(e.amount, L.bn), color = when (e.kind) { Kind.IN -> C.green; Kind.OUT -> C.text; Kind.BILL -> C.amber },
+                            Text(Money.taka(e.amount, L.bn), color = when (e.kind) { Kind.IN -> C.green; Kind.OUT -> C.text; Kind.BILL, Kind.ABSENT -> C.amber },
                                 fontSize = 18.sp, fontWeight = FontWeight.Bold)
                             if (book != Book.SHOPPING) Text(L.t("পরে: ", "After: ") + Money.format(after, L.bn), color = C.muted, fontSize = 13.sp)
                         }
@@ -492,6 +575,7 @@ fun LedgerScreen(data: HisabData, ledgerId: Long, back: () -> Unit) {
                 TextButton(onClick = { closing = true }) {
                     Text(L.t("✓ হিসাব ক্লোজ করুন (কাজ শেষ)", "✓ Close the account (work finished)"), color = C.green, fontSize = 17.sp)
                 }
+            }
             }
             item { Spacer(Modifier.height(30.dp)) }
         }
@@ -515,16 +599,25 @@ fun LedgerScreen(data: HisabData, ledgerId: Long, back: () -> Unit) {
             isNew = true) { newKind = null }
     }
     editing?.let { e -> EntryDialog(ledger, e, isNew = false) { editing = null } }
-    if (editLedger) LedgerDialog(book, ledger, close = { editLedger = false }) {}
+    if (editLedger) LedgerDialog(book, ledger, data, close = { editLedger = false }) {}
+    if (addWorker) LedgerDialog(Book.HAJIRA, null, data, parent = ledger.id, close = { addWorker = false }) { open(it) }
+    if (addJob) JobDialog(com.bdcoder.sathi.data.Job(0, ledger.id), close = { addJob = false }) { openJob(it) }
 }
 
-/** Start or change a ledger (name, note, budget / target); delete it from here too. */
+/**
+ * Start or change a ledger; delete it from here too. A contractor has a mobile number, where the
+ * work is, what work and the owner; a worker has a mobile number, the daily wage and their contractor.
+ */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-private fun LedgerDialog(book: Book, ledger: Ledger?, close: () -> Unit, created: (Long) -> Unit) {
+private fun LedgerDialog(book: Book, ledger: Ledger?, data: HisabData, parent: Long = 0, close: () -> Unit, created: (Long) -> Unit) {
+    fun plain(p: Long?) = p?.takeIf { it > 0 }?.let { Money.format(it, false).replace(",", "") } ?: ""
     var name by remember { mutableStateOf(ledger?.name ?: "") }
     var note by remember { mutableStateOf(ledger?.note ?: "") }
-    var limit by remember { mutableStateOf(ledger?.limit?.takeIf { it > 0 }?.let { Money.format(it, false).replace(",", "") } ?: "") }
-    var rate by remember { mutableStateOf(ledger?.rate?.takeIf { it > 0 }?.let { Money.format(it, false).replace(",", "") } ?: "") }
+    var phone by remember { mutableStateOf(ledger?.phone ?: "") }
+    var parentId by remember { mutableStateOf(ledger?.parentId ?: parent) }
+    var limit by remember { mutableStateOf(plain(ledger?.limit)) }
+    var rate by remember { mutableStateOf(plain(ledger?.rate)) }
     val rateValue = if (book != Book.HAJIRA) 0L else Money.parse(rate)
     var confirmDelete by remember { mutableStateOf(false) }
     val limitLabel = HisabWords.limitLabel(book)
@@ -538,35 +631,50 @@ private fun LedgerDialog(book: Book, ledger: Ledger?, close: () -> Unit, created
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text(L.t("না", "No")) } })
         return
     }
+    @Composable fun Field(value: String, set: (String) -> Unit, label: String, max: Int, type: KeyboardType = KeyboardType.Text, error: Boolean = false) =
+        OutlinedTextField(value, { set(it.take(max)) }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+            keyboardOptions = KeyboardOptions(keyboardType = type), isError = error, label = { Text(label) })
     AlertDialog(
         onDismissRequest = close,
-        title = { Text(if (ledger == null) HisabWords.newLedger(book) else L.t("খাতা বদলান", "Edit ledger")) },
+        title = { Text(if (ledger == null) HisabWords.newLedger(book) else L.t("বদলান", "Edit")) },
         text = {
-            Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(name, { name = it.take(40) }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-                    label = { Text(HisabWords.nameHint(book)) })
-                OutlinedTextField(note, { note = it.take(80) }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-                    label = { Text(L.t("মোবাইল নম্বর বা অন্য কথা (ঐচ্ছিক)", "Phone number or a note (optional)")) })
-                if (book == Book.HAJIRA) {
-                    OutlinedTextField(rate, { rate = it.take(10) }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        isError = rate.isNotBlank() && rateValue == null,
-                        label = { Text(L.t("দিনের হাজিরা কত টাকা", "Wage for one day (Tk)")) })
+            Column(Modifier.heightIn(max = dialogMax()).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Field(name, { name = it }, HisabWords.nameHint(book), 40)
+                when (book) {
+                    Book.CONTRACTOR -> {
+                        Field(phone, { phone = it }, L.t("ঠিকাদারের মোবাইল নম্বর", "Contractor's mobile number"), 20, KeyboardType.Phone)
+                        Field(note, { note = it }, L.t("কী কাজ করেন (যেমন: রং, রাজমিস্ত্রি) (ঐচ্ছিক)", "What work they do (optional)"), 80)
+                    }
+                    Book.HAJIRA -> {
+                        Field(phone, { phone = it }, L.t("মোবাইল নম্বর", "Mobile number"), 20, KeyboardType.Phone)
+                        Field(rate, { rate = it }, L.t("দিনের হাজিরা কত টাকা", "Wage for one day (Tk)"), 10, KeyboardType.Decimal,
+                            error = rate.isNotBlank() && rateValue == null)
+                        val contractors = data.ledgers.filter { it.book == Book.CONTRACTOR }
+                        if (contractors.isNotEmpty()) {
+                            Text(L.t("কোন ঠিকাদারের কাজ করে?", "Works for which contractor?"), color = C.text, fontSize = 16.sp)
+                            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Chip(L.t("কেউ না / নিজে", "None / myself"), parentId == 0L) { parentId = 0 }
+                                contractors.forEach { c -> Chip(c.name, parentId == c.id) { parentId = c.id } }
+                            }
+                        }
+                    }
+                    else -> Field(note, { note = it }, L.t("মোবাইল নম্বর বা অন্য কথা (ঐচ্ছিক)", "Phone number or a note (optional)"), 80)
                 }
-                if (limitLabel != null) {
-                    OutlinedTextField(limit, { limit = it.take(14) }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        isError = limitValue == null, label = { Text(limitLabel) })
-                }
+                if (limitLabel != null) Field(limit, { limit = it }, limitLabel, 14, KeyboardType.Decimal, error = limitValue == null)
                 if (ledger != null) {
                     TextButton(onClick = { confirmDelete = true }) { Text(L.t("এই খাতা মুছে ফেলুন", "Delete this ledger"), color = C.red) }
                 }
             }
         },
         confirmButton = {
-            TextButton(enabled = name.isNotBlank() && limitValue != null && rateValue != null, onClick = {
-                if (ledger == null) created(HisabStore.addLedger(book, name, note, limitValue ?: 0, rateValue ?: 0))
-                else HisabStore.editLedger(ledger.copy(name = name.trim(), note = note.trim(), limit = limitValue ?: 0, rate = rateValue ?: 0))
+            // a worker needs the daily wage, so the days can be counted in money
+            val ok = name.isNotBlank() && limitValue != null && rateValue != null && (book != Book.HAJIRA || (rateValue ?: 0) > 0)
+            TextButton(enabled = ok, onClick = {
+                val base = (ledger ?: Ledger(0, book, "")).copy(name = name.trim(), note = note.trim(), phone = phone.trim(),
+                    limit = limitValue ?: 0, rate = rateValue ?: 0,
+                    parentId = if (book == Book.HAJIRA) parentId else 0)
+                if (ledger == null) created(HisabStore.add(base)) else HisabStore.editLedger(base)
                 close()
             }) { Text(L.t("রাখুন", "Save")) }
         },
@@ -592,7 +700,7 @@ private fun EntryDialog(ledger: Ledger, entry: Entry, isNew: Boolean, close: () 
         onDismissRequest = close,
         title = { Text(HisabWords.kind(book, kind) + " · " + ledger.name) },
         text = {
-            Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.heightIn(max = dialogMax()).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     HisabWords.kinds(book).forEach { k -> Chip(HisabWords.kind(book, k), k == kind) { kind = k } }
                 }
