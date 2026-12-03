@@ -47,6 +47,7 @@ import com.bdcoder.sathi.data.KajStore
 import com.bdcoder.sathi.data.Mistri
 import com.bdcoder.sathi.data.MistriDay
 import java.time.LocalDate
+import kotlinx.coroutines.flow.first
 
 private fun tk(v: Long) = "৳ " + Hazira.format(v, L.bn)
 
@@ -131,10 +132,17 @@ fun MistriScreen(data: KajData, mistriId: Long, back: () -> Unit) {
     val context = LocalContext.current
     val days = data.daysOf(m.id)
     val rows = Hazira.rows(m, days)
+    val sheet = Hazira.sheet(m, days, LocalDate.now())
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    // open at the newest days, like scrolling to the bottom of a sheet
+    androidx.compose.runtime.LaunchedEffect(m.id) {
+        val count = androidx.compose.runtime.snapshotFlow { listState.layoutInfo.totalItemsCount }.first { it > 0 }
+        listState.scrollToItem(count - 1)
+    }
     val sum = Hazira.sum(m, days)
     var edit by remember { mutableStateOf(false) }
-    var day by remember { mutableStateOf<MistriDay?>(null) }
     var closing by remember { mutableStateOf(false) }
+    var showSum by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     val open = m.closedOn == null
 
     Column(Modifier.fillMaxSize().background(C.bg)) {
@@ -153,14 +161,22 @@ fun MistriScreen(data: KajData, mistriId: Long, back: () -> Unit) {
             listOfNotNull(m.phone.takeIf { it.isNotBlank() }?.let { L.digits(it) }, L.t("দিনের হাজিরা ", "Wage a day ") + tk(m.rate))
                 .forEach { Text(it, color = C.muted, fontSize = 14.sp) }
         }
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             item {
-                Card(Modifier.fillMaxWidth(), color = C.cardHigh) {
-                    Line(L.t("কাজের দিন (P)", "Days present (P)"), L.digits(sum.present.toString()))
-                    Line(L.t("অনুপস্থিত (A)", "Days absent (A)"), L.digits(sum.absent.toString()), C.red)
-                    Line(L.t("মোট হাজিরা", "Wages in all"), tk(sum.wages))
-                    Line(L.t("মোট দিল", "Given in all"), tk(sum.given), C.blue)
-                    Line(L.t("বাকি পাওনা", "Still owed"), tk(sum.owed), if (sum.owed < 0) C.red else C.green, big = true)
+                // folded to one line so the sheet starts high up; a tap opens the whole account
+                Card(Modifier.fillMaxWidth(), color = C.cardHigh, onClick = { showSum = !showSum }) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(L.t("বাকি পাওনা ", "Still owed ") + tk(sum.owed), color = if (sum.owed < 0) C.red else C.green,
+                            fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                        Text(L.t("${L.digits(sum.present.toString())} দিন কাজ", "${sum.present} days") + if (showSum) "  ▴" else "  ▾",
+                            color = C.muted, fontSize = 15.sp)
+                    }
+                    if (showSum) {
+                        Line(L.t("কাজের দিন (P)", "Days present (P)"), L.digits(sum.present.toString()))
+                        Line(L.t("অনুপস্থিত (A)", "Days absent (A)"), L.digits(sum.absent.toString()), C.red)
+                        Line(L.t("মোট হাজিরা", "Wages in all"), tk(sum.wages))
+                        Line(L.t("মোট দিল", "Given in all"), tk(sum.given), C.blue)
+                    }
                 }
             }
             if (!open) item {
@@ -173,33 +189,25 @@ fun MistriScreen(data: KajData, mistriId: Long, back: () -> Unit) {
                 }
             }
             if (open) item {
-                SmallButton("+ " + L.t("দিন লিখুন", "Write a day"), C.blue) {
-                    day = MistriDay(0, m.id, LocalDate.now(), true)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(L.t("শুরু: ", "Starts: ") + HazWords.date(m.start), color = C.muted, fontSize = 15.sp, modifier = Modifier.weight(1f))
+                    TextButton(onClick = {
+                        android.app.DatePickerDialog(context, { _, y, mo, d -> KajStore.saveMistri(m.copy(startDate = LocalDate.of(y, mo + 1, d))) },
+                            m.start.year, m.start.monthValue - 1, m.start.dayOfMonth).show()
+                    }) { Text(L.t("শুরুর তারিখ বদলান", "Change the first day"), color = C.blue, fontSize = 15.sp) }
                 }
+                Text(L.t("ছকে সরাসরি লিখুন: P/A ঘরে চাপলে বদলায় (ফাঁকা → P → A), \"দিল\" ঘরে টাকা লিখুন। ভুলে যাওয়া দিনও এখানে লেখা যায়।",
+                    "Write straight in the sheet: tap P/A to change it (blank → P → A), type the taka in \"Given\". Missed days can be filled in too."),
+                    color = C.muted, fontSize = 13.sp)
             }
-            // the sheet
+            // the sheet: one line per date, blank days too
             item {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)) {
-                    listOf(L.t("তারিখ", "Date") to 1.5f, "P/A" to 0.6f, L.t("হাজিরা", "Wage") to 1f, L.t("দিল", "Given") to 1f, L.t("পাওনা", "Owed") to 1.1f)
+                    listOf(L.t("তারিখ", "Date") to 1.3f, "P/A" to 0.8f, L.t("হাজিরা", "Wage") to 1f, L.t("দিল", "Given") to 1.2f, L.t("পাওনা", "Owed") to 1.1f)
                         .forEach { (h, w) -> Text(h, color = C.muted, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(w)) }
                 }
             }
-            if (rows.isEmpty()) item {
-                Text(L.t("এখনো কোনো দিন লেখা হয়নি।", "No days written yet."), color = C.muted, fontSize = 16.sp, modifier = Modifier.padding(8.dp))
-            }
-            items(rows.reversed(), key = { it.day.id }) { r ->
-                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(C.card)
-                    .clickable(enabled = open) { day = r.day }.padding(horizontal = 8.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Text(HazWords.date(r.day.date).substringBeforeLast(" "), color = C.text, fontSize = 15.sp, modifier = Modifier.weight(1.5f))
-                    Text(if (r.day.present) "P" else "A", color = if (r.day.present) C.green else C.red, fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold, modifier = Modifier.weight(0.6f))
-                    Text(if (r.wage > 0) Hazira.format(r.wage, L.bn) else "–", color = C.text, fontSize = 15.sp, modifier = Modifier.weight(1f))
-                    Text(if (r.day.given > 0) Hazira.format(r.day.given, L.bn) else "–", color = C.blue, fontSize = 15.sp, modifier = Modifier.weight(1f))
-                    Text(Hazira.format(r.owedAfter, L.bn), color = if (r.owedAfter < 0) C.red else C.text, fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1.1f))
-                }
-            }
+            items(sheet, key = { it.date.toString() }) { line -> SheetLine(m, line, open) }
             if (open && rows.isNotEmpty()) item {
                 TextButton(onClick = { closing = true }) {
                     Text(L.t("✓ হিসাব ক্লোজ করুন (কাজ শেষ)", "✓ Close the account (work finished)"), color = C.green, fontSize = 17.sp)
@@ -210,7 +218,6 @@ fun MistriScreen(data: KajData, mistriId: Long, back: () -> Unit) {
     }
 
     if (edit) MistriDialog(m, close = { edit = false }) {}
-    day?.let { d -> DayDialog(m, d, isNew = d.id == 0L, close = { day = null }) }
     if (closing) {
         AlertDialog(onDismissRequest = { closing = false },
             title = { Text(L.t("হিসাব ক্লোজ: ", "Close: ") + m.name) },
@@ -243,47 +250,38 @@ private fun Line(label: String, value: String, color: Color = C.text, big: Boole
     }
 }
 
-/** One day: date, P or A, taka given. */
+/** One editable line of the mason's sheet: date, P/A (tap to change), wage, taka given (typed in place), owed. */
 @Composable
-private fun DayDialog(m: Mistri, start: MistriDay, isNew: Boolean, close: () -> Unit) {
-    val context = LocalContext.current
-    var date by remember { mutableStateOf(start.date) }
-    var present by remember { mutableStateOf(start.present) }
-    var given by remember { mutableStateOf(if (start.given > 0) start.given.toString() else "") }
-    val givenValue = Hazira.taka(given)
-    AlertDialog(
-        onDismissRequest = close,
-        title = { Text(m.name) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(L.t("তারিখ: ", "Date: ") + HazWords.date(date), color = C.text, fontSize = 17.sp, modifier = Modifier.weight(1f))
-                    TextButton(onClick = {
-                        android.app.DatePickerDialog(context, { _, y, mo, d -> date = LocalDate.of(y, mo + 1, d) },
-                            date.year, date.monthValue - 1, date.dayOfMonth).show()
-                    }) { Text(L.t("বদলান", "Change"), color = C.blue) }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    for ((p, label, color) in listOf(Triple(true, L.t("P  হাজির", "P  present"), C.green), Triple(false, L.t("A  অনুপস্থিত", "A  absent"), C.red))) {
-                        val on = present == p
-                        Text(label, color = if (on) Color.White else C.text, fontSize = 18.sp, fontWeight = FontWeight.Bold,
-                            modifier = Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).background(if (on) color else C.cardHigh)
-                                .clickable { present = p }.padding(vertical = 14.dp),
-                            textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                    }
-                }
-                OutlinedTextField(given, { given = it.take(8) }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), isError = givenValue == null,
-                    label = { Text(L.t("কত টাকা দিল (না দিলে খালি)", "Taka given (empty if none)")) })
-                if (!isNew) TextButton(onClick = { KajStore.deleteDay(start.id); close() }) { Text(L.t("এই দিন মুছুন", "Delete this day"), color = C.red) }
-            }
-        },
-        confirmButton = {
-            TextButton(enabled = givenValue != null, onClick = {
-                KajStore.saveDay(start.copy(date = date, present = present, given = givenValue ?: 0))
-                close()
-            }) { Text(L.t("রাখুন", "Save")) }
-        },
-        dismissButton = { TextButton(onClick = close) { Text(L.t("বাতিল", "Cancel")) } },
-    )
+private fun SheetLine(m: Mistri, line: Hazira.Line, open: Boolean) {
+    var given by remember(line.date, line.day?.given) { mutableStateOf(line.day?.given?.takeIf { it > 0 }?.toString() ?: "") }
+    val today = line.date == LocalDate.now()
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(if (today) C.cardHigh else C.card)
+        .padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(HazWords.date(line.date).substringBeforeLast(" "), color = if (line.day == null) C.muted else C.text, fontSize = 15.sp,
+            fontWeight = if (today) FontWeight.Bold else FontWeight.Normal, modifier = Modifier.weight(1.3f))
+        val (mark, color) = when (line.day?.present) { true -> "P" to C.green; false -> "A" to C.red; null -> "–" to C.muted }
+        Text(mark, color = color, fontSize = 20.sp, fontWeight = FontWeight.Bold,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            modifier = Modifier.weight(0.8f).padding(end = 6.dp).clip(RoundedCornerShape(8.dp)).background(C.bg)
+                .clickable(enabled = open) {
+                    val next = when (line.day?.present) { null -> true; true -> false; false -> null }
+                    KajStore.setCell(m.id, line.date, next, Hazira.taka(given) ?: 0)
+                }.padding(vertical = 10.dp))
+        Text(if (line.wage > 0) Hazira.format(line.wage, L.bn) else "–", color = C.text, fontSize = 15.sp, modifier = Modifier.weight(1f))
+        androidx.compose.foundation.text.BasicTextField(given, { v ->
+            val t = v.filter { it.isDigit() || it in "০১২৩৪৫৬৭৮৯" }.take(7)
+            given = t
+            Hazira.taka(t)?.let { KajStore.setCell(m.id, line.date, line.day?.present, it) }
+        }, enabled = open, singleLine = true,
+            textStyle = androidx.compose.ui.text.TextStyle(color = C.blue, fontSize = 15.sp),
+            cursorBrush = androidx.compose.ui.graphics.SolidColor(C.blue),
+            // shown in Bangla digits like the rest of the sheet (one digit stays one digit, so the cursor is right)
+            visualTransformation = { t -> androidx.compose.ui.text.input.TransformedText(
+                androidx.compose.ui.text.AnnotatedString(L.digits(t.text)), androidx.compose.ui.text.input.OffsetMapping.Identity) },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            modifier = Modifier.weight(1.2f).padding(end = 6.dp).clip(RoundedCornerShape(8.dp)).background(C.bg)
+                .padding(horizontal = 8.dp, vertical = 10.dp))
+        Text(Hazira.format(line.owedAfter, L.bn), color = if (line.owedAfter < 0) C.red else C.text, fontSize = 15.sp,
+            fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1.1f))
+    }
 }

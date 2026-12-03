@@ -87,7 +87,7 @@ fun jobLines(j: Job, bn: Boolean = L.bn): List<String> = listOf(
         j.ownerName.takeIf { it.isNotBlank() }?.let { (if (bn) "মালিক: " else "Owner: ") + it },
         j.ownerPhone.takeIf { it.isNotBlank() },
     ).joinToString(" · "),
-).filter { it.isNotBlank() }.map { L.digits(it, bn) }
+).filter { it.isNotBlank() }
 
 /** The contractor page: three tabs; the first is the work book (কাজের হিসাব). */
 @Composable
@@ -112,7 +112,10 @@ fun ContractorScreen(data: KajData, tab: Int, selectTab: (Int) -> Unit, back: ()
                         Card(Modifier.fillMaxWidth(), onClick = { openJob(j.id) }) {
                             val lines = jobLines(j)
                             Text(lines.firstOrNull() ?: L.t("নাম ছাড়া কাজ", "Unnamed work"), color = C.text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                            lines.drop(1).forEach { Text(it, color = C.muted, fontSize = 15.sp) }
+                            lines.drop(1).forEach { Text(it, color = if (it.startsWith(L.t("মালিক", "Owner"))) C.text else C.muted, fontSize = 15.sp) }
+                            // jobs on the same road are told apart by the owner, so a missing owner is pointed out
+                            if (j.ownerName.isBlank() && j.ownerPhone.isBlank())
+                                Text(L.t("মালিকের নাম-নম্বর লেখা হয়নি", "Owner's name and number not written"), color = C.amber, fontSize = 14.sp)
                         }
                     }
                     item { Spacer(Modifier.height(80.dp)) }
@@ -235,7 +238,8 @@ fun KajJobScreen(data: KajData, jobId: Long, back: () -> Unit) {
     }
 
     Column(Modifier.fillMaxSize().background(C.bg)) {
-        TopBar(L.t("কাজের হিসাব", "Work"), onBack = back) {
+        // the title says which job this is: its address
+        TopBar(jobLines(job).firstOrNull() ?: L.t("কাজের হিসাব", "Work"), onBack = back) {
             if (job.ownerPhone.isNotBlank()) IconButton(onClick = { dial(context, job.ownerPhone) }) {
                 Icon(Icons.Filled.Call, contentDescription = L.t("মালিককে কল করুন", "Call the owner"), tint = C.green)
             }
@@ -246,7 +250,7 @@ fun KajJobScreen(data: KajData, jobId: Long, back: () -> Unit) {
         }
         // the details, small, top left
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-            jobLines(job).forEach { Text(it, color = C.muted, fontSize = 14.sp, lineHeight = 18.sp) }
+            jobLines(job).drop(1).forEach { Text(it, color = C.muted, fontSize = 14.sp, lineHeight = 18.sp) }
         }
         Spacer(Modifier.height(8.dp))
         // the parts as tabs, plus one tile to add a new part
@@ -285,13 +289,19 @@ fun KajJobScreen(data: KajData, jobId: Long, back: () -> Unit) {
                         if (s.kind != SizeKind.OTHER) Text(Kaj.length(s.length, L.bn) + if (s.kind == SizeKind.AREA) " × " + Kaj.length(s.width, L.bn) else "",
                             color = C.muted, fontSize = 14.sp)
                     }
-                    Text(Kaj.totalText(s.kind, s.total, L.bn, s.unit), color = C.text, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(Kaj.totalText(s.kind, s.total, L.bn, s.unit), color = C.text, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                        if (s.rate > 0) Text("× ৳ " + Kaj.money(s.rate, L.bn) + " = ৳ " + Kaj.money(s.taka, L.bn),
+                            color = C.green, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    }
                 }
             }
             if (sizes.isNotEmpty()) item {
                 Card(Modifier.fillMaxWidth(), color = C.cardHigh) {
                     Text(L.t("মোট ", "Total ") + part, color = C.muted, fontSize = 15.sp)
                     Kaj.totals(sizes, L.bn).forEach { Text(it, color = C.text, fontSize = 20.sp, fontWeight = FontWeight.Bold) }
+                    if (sizes.any { it.rate > 0 }) Text(L.t("মোট টাকা ", "Total ") + "৳ " + Kaj.money(sizes.sumOf { it.taka }, L.bn),
+                        color = C.green, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                 }
             }
             item { Spacer(Modifier.height(30.dp)) }
@@ -354,6 +364,8 @@ private fun SizeDialog(start: Size, heard: String, close: () -> Unit) {
     var wi by remember { mutableStateOf(inch(start.width)) }
     var qty by remember { mutableStateOf(if (start.kind == SizeKind.OTHER && start.length > 0) Kaj.number(start.length, false) else "") }
     var unit by remember { mutableStateOf(start.unit) }
+    var rate by remember { mutableStateOf(if (start.rate > 0) Kaj.number(start.rate, false) else "") }
+    val rateValue = if (rate.isBlank()) 0.0 else Kaj.amount(rate)
     val length = if (kind == SizeKind.OTHER) Kaj.amount(qty) else Kaj.inches(lf, li)
     val width = Kaj.inches(wf, wi)
     val ok = length != null && (kind != SizeKind.AREA || width != null)
@@ -390,16 +402,27 @@ private fun SizeDialog(start: Size, heard: String, close: () -> Unit) {
                     FeetInch(L.t("লম্বা", "Length"), lf, { lf = it }, li, { li = it })
                     if (kind == SizeKind.AREA) FeetInch(L.t("চওড়া", "Width"), wf, { wf = it }, wi, { wi = it })
                 }
+                // taka for one unit: one sq ft, one running ft, one piece...
+                val per = when (kind) {
+                    SizeKind.AREA -> L.t("স্কয়ার ফিট", "sq ft")
+                    SizeKind.RUNNING -> L.t("রানিং ফিট", "running ft")
+                    SizeKind.OTHER -> unit.trim().ifBlank { L.t("একক", "unit") }
+                }
+                OutlinedTextField(rate, { rate = it.take(10) }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), isError = rateValue == null,
+                    label = { Text(L.t("প্রতি $per কত টাকা (ঐচ্ছিক)", "Taka per $per (optional)")) })
+                if (ok && (rateValue ?: 0.0) > 0) Text("= ৳ " + Kaj.money(Kaj.total(kind, length!!, width ?: 0.0) * rateValue!!, L.bn),
+                    color = C.green, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                 if (ok) Text("= " + Kaj.totalText(kind, Kaj.total(kind, length!!, width ?: 0.0), L.bn, unit.trim()),
                     color = C.green, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                 if (start.id > 0) TextButton(onClick = { KajStore.deleteSize(start.id); close() }) { Text(L.t("এই মাপ মুছুন", "Delete this size"), color = C.red) }
             }
         },
         confirmButton = {
-            TextButton(enabled = ok, onClick = {
+            TextButton(enabled = ok && rateValue != null, onClick = {
                 KajStore.saveSize(start.copy(room = room.trim(), kind = kind, length = length ?: return@TextButton,
                     width = if (kind == SizeKind.AREA) width ?: return@TextButton else 0.0,
-                    unit = if (kind == SizeKind.OTHER) unit.trim() else ""))
+                    unit = if (kind == SizeKind.OTHER) unit.trim() else "", rate = rateValue ?: 0.0))
                 close()
             }) { Text(L.t("রাখুন", "Save")) }
         },

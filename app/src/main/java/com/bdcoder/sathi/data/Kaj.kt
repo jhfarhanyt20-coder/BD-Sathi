@@ -67,12 +67,16 @@ data class Size(
     val width: Double = 0.0,
     /** OTHER: the person's own unit ("টা", "কেজি"...); the amount is in [length] */
     val unit: String = "",
+    /** taka for one unit (one sq ft, one running ft, one piece...); 0 = not given */
+    val rate: Double = 0.0,
 ) {
     /** square feet (AREA), running feet (RUNNING) or the amount (OTHER) */
     val total: Double get() = Kaj.total(kind, length, width)
+    /** what it comes to in taka (0 when no rate) */
+    val taka: Double get() = total * rate
 
     fun toJson(): JSONObject = JSONObject().put("id", id).put("j", jobId).put("part", part).put("room", room)
-        .put("kind", kind.name).put("l", length).put("w", width).put("u", unit)
+        .put("kind", kind.name).put("l", length).put("w", width).put("u", unit).put("r", rate)
 
     companion object {
         fun from(o: JSONObject): Size {
@@ -80,7 +84,8 @@ data class Size(
             val l = o.getDouble("l"); val w = o.optDouble("w", 0.0)
             require(l > 0 && !l.isNaN() && (kind != SizeKind.AREA || (w > 0 && !w.isNaN())))
             return Size(o.getLong("id"), o.getLong("j"), o.optString("part"), o.optString("room"), kind, l,
-                if (kind == SizeKind.AREA) w else 0.0, if (kind == SizeKind.OTHER) o.optString("u") else "")
+                if (kind == SizeKind.AREA) w else 0.0, if (kind == SizeKind.OTHER) o.optString("u") else "",
+                o.optDouble("r", 0.0).takeIf { !it.isNaN() && it > 0 } ?: 0.0)
         }
     }
 }
@@ -95,32 +100,40 @@ data class Mistri(
     val createdAt: Long = 0,
     /** the day the account was closed; null = still working */
     val closedOn: java.time.LocalDate? = null,
+    /** the first day of the sheet; null = the day the mason was added */
+    val startDate: java.time.LocalDate? = null,
 ) {
+    /** the first row of the sheet */
+    val start: java.time.LocalDate get() = startDate
+        ?: java.time.Instant.ofEpochMilli(createdAt).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+
     fun toJson(): JSONObject = JSONObject().put("id", id).put("name", name).put("phone", phone).put("rate", rate)
         .put("createdAt", createdAt).put("closedOn", closedOn?.toString() ?: JSONObject.NULL)
+        .put("startDate", startDate?.toString() ?: JSONObject.NULL)
 
     companion object {
         fun from(o: JSONObject) = Mistri(o.getLong("id"), o.optString("name"), o.optString("phone"),
             o.getLong("rate").also { require(it > 0) }, o.optLong("createdAt"),
-            if (o.isNull("closedOn")) null else runCatching { java.time.LocalDate.parse(o.optString("closedOn")) }.getOrNull())
+            if (o.isNull("closedOn")) null else runCatching { java.time.LocalDate.parse(o.optString("closedOn")) }.getOrNull(),
+            if (o.isNull("startDate")) null else runCatching { java.time.LocalDate.parse(o.optString("startDate")) }.getOrNull())
     }
 }
 
-/** One day of a mason: present (P) or absent (A), and the taka given that day. */
+/** One day of a mason: present (P), absent (A) or not marked (null), and the taka given that day. */
 data class MistriDay(
     val id: Long,
     val mistriId: Long,
     val date: java.time.LocalDate,
-    val present: Boolean,
+    val present: Boolean?,
     /** taka given that day (0 = none) */
     val given: Long = 0,
 ) {
     fun toJson(): JSONObject = JSONObject().put("id", id).put("m", mistriId).put("d", date.toString())
-        .put("p", present).put("g", given)
+        .put("p", present ?: JSONObject.NULL).put("g", given)
 
     companion object {
         fun from(o: JSONObject) = MistriDay(o.getLong("id"), o.getLong("m"), java.time.LocalDate.parse(o.getString("d")),
-            o.getBoolean("p"), o.optLong("g").also { require(it >= 0) })
+            if (o.isNull("p")) null else o.getBoolean("p"), o.optLong("g").also { require(it >= 0) })
     }
 }
 
@@ -210,6 +223,22 @@ data class KajData(
 /** A mason's account: every day with the wage, the taka given and what is still owed after it. */
 object Hazira {
     data class Row(val day: MistriDay, val wage: Long, val owedAfter: Long)
+    /** one line of the sheet: a date, its day if anything was written, and what is owed after it */
+    data class Line(val date: java.time.LocalDate, val day: MistriDay?, val wage: Long, val owedAfter: Long)
+
+    /** every date from the sheet's first day to [today] (or the last written day), blank days included */
+    fun sheet(m: Mistri, days: List<MistriDay>, today: java.time.LocalDate): List<Line> {
+        val byDate = days.associateBy { it.date }
+        val first = (listOf(m.start) + days.map { it.date }).min()
+        val last = (listOf(m.closedOn ?: today) + days.map { it.date }).max()
+        var owed = 0L
+        return generateSequence(first) { it.plusDays(1) }.takeWhile { !it.isAfter(last) }.take(3700).map { d ->
+            val day = byDate[d]
+            val wage = if (day?.present == true) m.rate else 0L
+            owed += wage - (day?.given ?: 0)
+            Line(d, day, wage, owed)
+        }.toList()
+    }
     data class Sum(val present: Int, val absent: Int, val wages: Long, val given: Long) {
         /** still to pay the mason; below 0 = paid more than earned */
         val owed: Long get() = wages - given
@@ -219,14 +248,14 @@ object Hazira {
     fun rows(m: Mistri, days: List<MistriDay>): List<Row> {
         var owed = 0L
         return days.sortedBy { it.date }.map { d ->
-            val wage = if (d.present) m.rate else 0L
+            val wage = if (d.present == true) m.rate else 0L
             owed += wage - d.given
             Row(d, wage, owed)
         }
     }
 
-    fun sum(m: Mistri, days: List<MistriDay>) = Sum(days.count { it.present }, days.count { !it.present },
-        days.count { it.present } * m.rate, days.sumOf { it.given })
+    fun sum(m: Mistri, days: List<MistriDay>) = Sum(days.count { it.present == true }, days.count { it.present == false },
+        days.count { it.present == true } * m.rate, days.sumOf { it.given })
 
     private const val BN = "০১২৩৪৫৬৭৮৯"
 
@@ -335,6 +364,15 @@ object Kaj {
         val r = Math.round(v * 100) / 100.0
         val t = if (r == Math.floor(r)) r.toLong().toString() else "%.2f".format(java.util.Locale.ROOT, r).trimEnd('0').trimEnd('.')
         return if (bangla) t.map { c -> if (c in '0'..'9') BN[c - '0'] else c }.joinToString("") else t
+    }
+
+    /** taka with lakh grouping and up to two decimals: 3000 -> "৩,০০০", 1711.39 -> "১,৭১১.৩৯" */
+    fun money(v: Double, bangla: Boolean): String {
+        val r = Math.round(v * 100) / 100.0
+        val whole = kotlin.math.floor(kotlin.math.abs(r)).toLong()
+        val frac = Math.round((kotlin.math.abs(r) - whole) * 100)
+        val text = (if (r < 0) "-" else "") + Hazira.format(whole, false) + if (frac > 0) ".%02d".format(frac).trimEnd('0') else ""
+        return if (bangla) text.map { c -> if (c in '0'..'9') BN[c - '0'] else c }.joinToString("") else text
     }
 
     /** "৮৫.৫৭ স্কয়ার ফিট" / "৩২ রানিং ফিট" / "১২ টা" */
@@ -526,6 +564,14 @@ object KajStore {
     fun deleteMistri(id: Long) = update { d -> d.copy(mistris = d.mistris.filterNot { it.id == id }, days = d.days.filterNot { it.mistriId == id }) }
 
     fun closeMistri(id: Long, day: java.time.LocalDate?) = update { d -> d.copy(mistris = d.mistris.map { if (it.id == id) it.copy(closedOn = day) else it }) }
+
+    /** one cell of the sheet changed: the day is written, or removed when it holds nothing */
+    fun setCell(mistriId: Long, date: java.time.LocalDate, present: Boolean?, given: Long) = update { d ->
+        val old = d.days.firstOrNull { it.mistriId == mistriId && it.date == date }
+        val rest = d.days.filterNot { it.mistriId == mistriId && it.date == date }
+        if (present == null && given == 0L) d.copy(days = rest)
+        else d.copy(days = rest + MistriDay(old?.id ?: d.nextId, mistriId, date, present, given), nextId = if (old == null) d.nextId + 1 else d.nextId)
+    }
 
     /** writes one day of a mason; the same date written again replaces it */
     fun saveDay(day: MistriDay) = update { d ->

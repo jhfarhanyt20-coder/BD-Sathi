@@ -46,6 +46,38 @@ class MistriExcelTest {
         assertEquals(1600L, s.wages); assertEquals(700L, s.given); assertEquals(900L, s.owed)
     }
 
+    @Test fun sheetHasEveryDayAndMissedDaysCanBeFilled() {
+        KajStore.init(context)
+        val id = KajStore.saveMistri(Mistri(0, "রহিম", rate = 700, startDate = d1))
+        val today = d1.plusDays(4)
+        // nothing written yet: still a blank line for every day
+        var lines = Hazira.sheet(KajStore.current.mistri(id)!!, KajStore.current.daysOf(id), today)
+        assertEquals(5, lines.size)
+        assertTrue(lines.all { it.day == null })
+        // three forgotten days filled in later, straight in the sheet
+        KajStore.setCell(id, d1, true, 0)
+        KajStore.setCell(id, d1.plusDays(1), true, 300)
+        KajStore.setCell(id, d1.plusDays(2), false, 0)
+        KajStore.setCell(id, d1.plusDays(3), null, 200)   // money only, not marked
+        lines = Hazira.sheet(KajStore.current.mistri(id)!!, KajStore.current.daysOf(id), today)
+        assertEquals(listOf(700L, 1100L, 1100L, 900L, 900L), lines.map { it.owedAfter })
+        val sum = Hazira.sum(KajStore.current.mistri(id)!!, KajStore.current.daysOf(id))
+        assertEquals(2, sum.present); assertEquals(1, sum.absent); assertEquals(500L, sum.given)
+        // emptying a cell removes the day
+        KajStore.setCell(id, d1.plusDays(3), null, 0)
+        assertEquals(3, KajStore.current.daysOf(id).size)
+        assertEquals(KajStore.current, KajData.from(JSONObject(KajStore.current.toJson().toString())))
+    }
+
+    @Test fun takaPerItem() {
+        val lights = Size(1, 1, "লাইট", "সব রুম", SizeKind.OTHER, 12.0, unit = "পিস", rate = 250.0)
+        assertEquals(3000.0, lights.taka, 0.0)
+        val wall = Size(2, 1, "রং", "বেড", SizeKind.AREA, 122.0, 101.0, rate = 20.0)
+        assertEquals(1711.39, wall.taka, 0.01)
+        assertEquals(0.0, Size(3, 1, "x", "y", SizeKind.RUNNING, 120.0).taka, 0.0)
+        assertEquals(lights, Size.from(JSONObject(lights.toJson().toString())))
+    }
+
     @Test fun takaAsTyped() {
         assertEquals(850L, Hazira.taka("850"))
         assertEquals(850L, Hazira.taka("৮৫০"))

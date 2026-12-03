@@ -99,7 +99,9 @@ object Excel {
         m.closedOn?.let { s.row(t("হিসাব ক্লোজ", "Closed on"), it.toString()) }
         s.blank()
         s.head(t("তারিখ", "Date"), "P/A", t("হাজিরা (টাকা)", "Wage (Tk)"), t("দিল (টাকা)", "Given (Tk)"), t("পাওনা (টাকা)", "Owed (Tk)"))
-        Hazira.rows(m, days).forEach { r -> s.row(r.day.date.toString(), if (r.day.present) "P" else "A", r.wage, r.day.given, r.owedAfter) }
+        Hazira.rows(m, days).forEach { r ->
+            s.row(r.day.date.toString(), when (r.day.present) { true -> "P"; false -> "A"; null -> "" }, r.wage, r.day.given, r.owedAfter)
+        }
         s.blank()
         val sum = Hazira.sum(m, days)
         s.head(t("মোট", "Totals"))
@@ -141,7 +143,8 @@ object Excel {
             s.blank()
             s.head(part)
             if (sizes.isEmpty()) { s.row(t("কোনো মাপ নেই", "No sizes")); continue }
-            s.head(t("কোথায় / কী", "Where / what"), t("লম্বা", "Length"), t("চওড়া", "Width"), t("একক", "Unit"), t("মোট", "Total"))
+            s.head(t("কোথায় / কী", "Where / what"), t("লম্বা", "Length"), t("চওড়া", "Width"), t("একক", "Unit"), t("মোট", "Total"),
+                t("প্রতি একক (টাকা)", "Per unit (Tk)"), t("টাকা", "Taka"))
             fun unitOf(z: Size) = when (z.kind) {
                 SizeKind.AREA -> t("স্কয়ার ফিট", "sq ft")
                 SizeKind.RUNNING -> t("রানিং ফিট", "running ft")
@@ -149,11 +152,13 @@ object Excel {
             }
             sizes.forEach { z ->
                 s.row(z.room, if (z.kind == SizeKind.OTHER) "" else Kaj.length(z.length, bn), if (z.kind == SizeKind.AREA) Kaj.length(z.width, bn) else "",
-                    unitOf(z), Math.round(z.total * 100) / 100.0)
+                    unitOf(z), Math.round(z.total * 100) / 100.0,
+                    if (z.rate > 0) Math.round(z.rate * 100) / 100.0 else null, if (z.rate > 0) Math.round(z.taka * 100) / 100.0 else null)
             }
             sizes.groupBy { it.kind to unitOf(it) }.forEach { (k, list) ->
                 s.row(t("মোট ", "Total ") + k.second, null, null, null, Math.round(list.sumOf { it.total } * 100) / 100.0)
             }
+            if (sizes.any { it.rate > 0 }) s.row(t("মোট টাকা", "Total taka"), null, null, null, null, null, Math.round(sizes.sumOf { it.taka } * 100) / 100.0)
         }
         return s
     }
