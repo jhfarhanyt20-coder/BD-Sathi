@@ -134,7 +134,8 @@ fun SettingsScreen(data: SathiData, back: () -> Unit, askNotifications: () -> Un
                         activeTickColor = C.green, inactiveTickColor = C.muted))
                 SmallButton(if (testing) L.t("বলছে...", "Speaking...") else L.t("ভয়েস শুনে দেখুন", "Test the voice"), C.green) {
                     testing = true
-                    val text = L.speech("আব্বু", L.t("প্রেশারের ওষুধ", "blood pressure medicine"),
+                    // only the phone's voice, no family name (real reminders call the person by their own name)
+                    val text = L.speech("", L.t("প্রেশারের ওষুধ", "blood pressure medicine"),
                         L.t("১টা", "1 tablet"), Food.AFTER, data.bangla)
                     Voice.say(context, text, data.bangla, rate) { testing = false }
                 }

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android's own Google backup (Android 11 and older): everything the app keeps, on the person's
+     own Google Drive, no server of ours. The medicine list lives in restart-safe (device) storage. -->
+<full-backup-content>
+    <include domain="file" path="." />
+    <include domain="sharedpref" path="." />
+    <include domain="database" path="." />
+    <include domain="device_file" path="." />
+    <include domain="device_sharedpref" path="." />
+    <exclude domain="file" path="photos/camera.jpg" />
+</full-backup-content>

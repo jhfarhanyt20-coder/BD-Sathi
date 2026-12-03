@@ -173,6 +173,16 @@ data class Cost(
     }
 }
 
+/** One of the person's own daily expenses (ব্যয় হিসাব). */
+data class Expense(val id: Long, val date: java.time.LocalDate, val what: String, val amount: Long) {
+    fun toJson(): JSONObject = JSONObject().put("id", id).put("d", date.toString()).put("what", what).put("a", amount)
+
+    companion object {
+        fun from(o: JSONObject) = Expense(o.getLong("id"), java.time.LocalDate.parse(o.getString("d")), o.optString("what"),
+            o.getLong("a").also { require(it > 0) })
+    }
+}
+
 data class KajData(
     val jobs: List<Job> = emptyList(),
     val sizes: List<Size> = emptyList(),
@@ -181,7 +191,12 @@ data class KajData(
     val days: List<MistriDay> = emptyList(),
     val sites: List<Site> = emptyList(),
     val costs: List<Cost> = emptyList(),
+    val expenses: List<Expense> = emptyList(),
+    /** the daily "write today's expenses" reminder; null = off */
+    val expenseReminder: java.time.LocalTime? = null,
 ) {
+    /** expenses newest first */
+    val expensesNewest: List<Expense> get() = expenses.sortedWith(compareByDescending<Expense> { it.date }.thenByDescending { it.id })
     fun site(id: Long) = sites.firstOrNull { it.id == id }
     /** a site's costs, newest first */
     fun costsOf(siteId: Long) = costs.filter { it.siteId == siteId }.sortedWith(compareByDescending<Cost> { it.date }.thenByDescending { it.id })
@@ -195,6 +210,7 @@ data class KajData(
         .put("jobs", JSONArray(jobs.map { it.toJson() })).put("sizes", JSONArray(sizes.map { it.toJson() })).put("nextId", nextId)
         .put("mistris", JSONArray(mistris.map { it.toJson() })).put("days", JSONArray(days.map { it.toJson() }))
         .put("sites", JSONArray(sites.map { it.toJson() })).put("costs", JSONArray(costs.map { it.toJson() }))
+        .put("expenses", JSONArray(expenses.map { it.toJson() })).put("expenseReminder", expenseReminder?.toString() ?: JSONObject.NULL)
 
     companion object {
         fun from(o: JSONObject): KajData {
@@ -213,9 +229,11 @@ data class KajData(
             val sites = list("sites", Site::from).map { if (it.jobId != 0L && it.jobId !in ids) it.copy(jobId = 0) else it }
             val sids = sites.map { it.id }.toSet()
             val costs = list("costs", Cost::from).filter { it.siteId in sids }
+            val expenses = list("expenses", Expense::from)
+            val reminder = if (o.isNull("expenseReminder")) null else runCatching { java.time.LocalTime.parse(o.optString("expenseReminder")) }.getOrNull()
             val max = (jobs.map { it.id } + sizes.map { it.id } + mistris.map { it.id } + days.map { it.id } +
-                sites.map { it.id } + costs.map { it.id }).maxOrNull() ?: 0
-            return KajData(jobs, sizes, maxOf(o.optLong("nextId", 1), max + 1), mistris, days, sites, costs)
+                sites.map { it.id } + costs.map { it.id } + expenses.map { it.id }).maxOrNull() ?: 0
+            return KajData(jobs, sizes, maxOf(o.optLong("nextId", 1), max + 1), mistris, days, sites, costs, expenses, reminder)
         }
     }
 }
@@ -468,6 +486,8 @@ object KajStore {
 
     fun init(context: Context): Unit = synchronized(lock) {
         if (file != null) return
+        // right after a restart, before the first unlock, the file cannot be read: never start empty then
+        if (context.getSystemService(android.os.UserManager::class.java)?.isUserUnlocked == false) return
         val f = File(context.filesDir, FILE)
         file = f
         _data.value = read(f)
@@ -600,6 +620,15 @@ object KajStore {
     }
 
     fun deleteCost(id: Long) = update { d -> d.copy(costs = d.costs.filterNot { it.id == id }) }
+
+    fun saveExpense(e: Expense) = update { d ->
+        if (e.id > 0 && d.expenses.any { it.id == e.id }) d.copy(expenses = d.expenses.map { if (it.id == e.id) e else it })
+        else d.copy(expenses = d.expenses + e.copy(id = d.nextId), nextId = d.nextId + 1)
+    }
+
+    fun deleteExpense(id: Long) = update { d -> d.copy(expenses = d.expenses.filterNot { it.id == id }) }
+
+    fun setExpenseReminder(time: java.time.LocalTime?) = update { d -> d.copy(expenseReminder = time) }
 
     fun deleteSize(id: Long) = update { d -> d.copy(sizes = d.sizes.filterNot { it.id == id }) }
 }

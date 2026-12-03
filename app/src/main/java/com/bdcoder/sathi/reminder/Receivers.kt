@@ -183,5 +183,7 @@ class BootReceiver : BroadcastReceiver() {
         // the full list can be read once the phone is unlocked
         if (intent.action != Intent.ACTION_LOCKED_BOOT_COMPLETED) Store.afterUnlock(context)
         Alarms.rescheduleAll(context)
+        // the expense note needs the unlocked phone (its file is in normal storage)
+        if (intent.action != Intent.ACTION_LOCKED_BOOT_COMPLETED) ExpenseReminder.schedule(context)
     }
 }

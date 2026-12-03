@@ -31,6 +31,8 @@
     <application
         android:name=".SathiApp"
         android:allowBackup="true"
+        android:fullBackupContent="@xml/backup_rules"
+        android:dataExtractionRules="@xml/data_extraction_rules"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher"
         android:label="@string/app_name"
@@ -86,6 +88,11 @@
                 <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
             </intent-filter>
         </receiver>
+
+        <!-- the daily "write today's expenses" note (after the first unlock only) -->
+        <receiver
+            android:name=".reminder.ExpenseReminderReceiver"
+            android:exported="false" />
 
         <!-- home screen widget: next medicine and how many are left today -->
         <receiver

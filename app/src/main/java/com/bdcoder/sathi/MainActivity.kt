@@ -34,6 +34,14 @@ import kotlinx.coroutines.launch
 class MainActivity : ComponentActivity() {
     /** bumps when the app comes back, so permission cards refresh */
     private var resumed by mutableIntStateOf(0)
+    /** a notification asked to open a page (the expense book) */
+    private var openRequest by mutableStateOf<String?>(null)
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        openRequest = intent.getStringExtra(com.bdcoder.sathi.reminder.ExpenseReminder.EXTRA_OPEN)
+    }
+
     /** the PIN was entered since the app came to the front */
     private var unlocked by mutableStateOf(false)
 
@@ -51,6 +59,7 @@ class MainActivity : ComponentActivity() {
         // (on the very first start it is asked right after the language is chosen)
         if (savedInstanceState == null && Store.current.setupDone && !Notifier.allowed(this)) requestNotifications()
 
+        openRequest = intent?.getStringExtra(com.bdcoder.sathi.reminder.ExpenseReminder.EXTRA_OPEN)
         setContent {
             SathiTheme {
                 val data by Store.data.collectAsStateWithLifecycle()
@@ -66,6 +75,10 @@ class MainActivity : ComponentActivity() {
                 var mistriId by rememberSaveable { mutableLongStateOf(-1L) }
                 var siteId by rememberSaveable { mutableLongStateOf(-1L) }
                 val kaj by com.bdcoder.sathi.data.KajStore.data.collectAsStateWithLifecycle()
+                // the expense note opens the expense book
+                androidx.compose.runtime.LaunchedEffect(openRequest) {
+                    if (openRequest == com.bdcoder.sathi.reminder.ExpenseReminder.OPEN_EXPENSE) { screen = "expense"; openRequest = null }
+                }
                 val profileId = data.profiles.firstOrNull { it.id == profile }?.id ?: data.profiles.firstOrNull()?.id ?: -1L
                 resumed // read so the screen recomposes after returning from Android settings
                 val view = androidx.compose.ui.platform.LocalView.current
@@ -94,7 +107,7 @@ class MainActivity : ComponentActivity() {
 
                 BackHandler(enabled = screen != "home") {
                     // inside the accounts: a book goes back to the accounts menu first
-                    screen = when (screen) { "edit", "history", "report" -> "medicine"; "pin" -> "settings"; "contractor" -> "hisab"; "job", "mistri", "site" -> "contractor"; else -> "home" }
+                    screen = when (screen) { "edit", "history", "report" -> "medicine"; "pin" -> "settings"; "contractor", "expense" -> "hisab"; "job", "mistri", "site" -> "contractor"; else -> "home" }
                 }
                 when (screen) {
                     "medicine" -> MedicineScreen(data, profileId,
@@ -103,7 +116,9 @@ class MainActivity : ComponentActivity() {
                         add = { editId = -1L; screen = "edit" },
                         edit = { editId = it; screen = "edit" },
                         tab = medTab, selectTab = { medTab = it })
-                    "hisab" -> com.bdcoder.sathi.ui.HisabScreen(back = { screen = "home" }, contractor = { screen = "contractor" })
+                    "hisab" -> com.bdcoder.sathi.ui.HisabScreen(back = { screen = "home" }, contractor = { screen = "contractor" },
+                        expense = { screen = "expense" })
+                    "expense" -> com.bdcoder.sathi.ui.ExpenseScreen(kaj) { screen = "hisab" }
                     "contractor" -> com.bdcoder.sathi.ui.ContractorScreen(kaj, contractorTab, selectTab = { contractorTab = it },
                         back = { screen = "hisab" }, openJob = { jobId = it; screen = "job" },
                         openMistri = { mistriId = it; screen = "mistri" }, openSite = { siteId = it; screen = "site" })
@@ -154,6 +169,7 @@ class MainActivity : ComponentActivity() {
         resumed++
         // the "alarms" permission may have just been granted
         Alarms.rescheduleAll(this)
+        com.bdcoder.sathi.reminder.ExpenseReminder.schedule(this)
         // test builds: look for a newer version (Play builds do nothing here)
         Updater.onResume(this)
         lifecycleScope.launch { Updater.checkIfDue(this@MainActivity) }

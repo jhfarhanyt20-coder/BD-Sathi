@@ -90,7 +90,7 @@ fun HomeScreen(data: SathiData, open: (Category) -> Unit, settings: () -> Unit) 
             CategoryCard(
                 icon = Icons.Filled.AccountBalanceWallet, color = C.blue,
                 title = L.t("হিসাব", "Accounts"),
-                subtitle = L.t("ঠিকাদার", "Contractor"),
+                subtitle = L.t("আপনার সকল হিসাব", "All your accounts"),
                 onClick = { open(Category.HISAB) },
             )
             Spacer(Modifier.height(24.dp))

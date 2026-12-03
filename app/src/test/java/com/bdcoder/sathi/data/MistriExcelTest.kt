@@ -78,6 +78,24 @@ class MistriExcelTest {
         assertEquals(lights, Size.from(JSONObject(lights.toJson().toString())))
     }
 
+    @Test fun expensesAndReminder() {
+        KajStore.init(context)
+        KajStore.saveExpense(Expense(0, d1, "বাজার", 500))
+        KajStore.saveExpense(Expense(0, d1, "রিকশা", 60))
+        KajStore.saveExpense(Expense(0, d1.plusDays(1), "ওষুধ", 300))
+        KajStore.setExpenseReminder(java.time.LocalTime.of(21, 0))
+        val d = KajStore.current
+        assertEquals(listOf("ওষুধ", "রিকশা", "বাজার"), d.expensesNewest.map { it.what })
+        assertEquals(560L, d.expenses.filter { it.date == d1 }.sumOf { it.amount })
+        assertEquals(d, KajData.from(JSONObject(d.toJson().toString())))
+        // the note comes today if the time is still ahead, else tomorrow
+        val t = java.time.LocalTime.of(21, 0)
+        assertEquals(java.time.LocalDateTime.of(d1, t), com.bdcoder.sathi.reminder.ExpenseReminder.nextAt(t, d1.atTime(20, 59)))
+        assertEquals(java.time.LocalDateTime.of(d1.plusDays(1), t), com.bdcoder.sathi.reminder.ExpenseReminder.nextAt(t, d1.atTime(21, 0)))
+        KajStore.setExpenseReminder(null)
+        assertNull(KajStore.current.expenseReminder)
+    }
+
     @Test fun takaAsTyped() {
         assertEquals(850L, Hazira.taka("850"))
         assertEquals(850L, Hazira.taka("৮৫০"))

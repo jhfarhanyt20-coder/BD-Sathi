@@ -113,6 +113,19 @@ object Excel {
         return s
     }
 
+    /** The person's own expenses, oldest first, with day and overall totals. */
+    fun expenses(list: List<Expense>, bn: Boolean): Sheet {
+        fun t(b: String, e: String) = if (bn) b else e
+        val s = Sheet(t("ব্যয় হিসাব", "Expenses"))
+        s.head(t("ব্যয় হিসাব", "Expenses"))
+        s.blank()
+        s.head(t("তারিখ", "Date"), t("কী খরচ", "What"), t("টাকা", "Taka"))
+        list.sortedBy { it.date }.forEach { e -> s.row(e.date.toString(), e.what, e.amount) }
+        s.blank()
+        s.head(t("মোট খরচ (টাকা)", "Spent in all (Tk)"), null, list.sumOf { it.amount })
+        return s
+    }
+
     /** A site's costs: details, every cost, the total. */
     fun site(data: KajData, site: Site, title: String, lines: List<String>, bn: Boolean): Sheet {
         val s = Sheet(title)
