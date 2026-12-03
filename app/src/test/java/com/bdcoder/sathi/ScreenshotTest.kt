@@ -137,5 +137,20 @@ class ScreenshotTest {
         preview("contractor") { com.bdcoder.sathi.ui.ContractorScreen {} }
     }
 
+    /** Every screen in the light theme (SATHI_PREVIEW=1), to catch dark-only colours early. */
+    @Test fun lightPreviews() {
+        if (System.getenv("SATHI_PREVIEW") != "1") return
+        Store.update { it.copy(lightTheme = true) }
+        preview("L-first-start") { com.bdcoder.sathi.ui.SetupScreen {} }
+        preview("L-home") { HomeScreen(Store.current, {}, {}) }
+        for (t in 0..4) preview("L-med-$t") { MedicineScreen(Store.current, 2, {}, {}, {}, {}, t) }
+        preview("L-hisab") { com.bdcoder.sathi.ui.HisabScreen({}, {}) }
+        preview("L-contractor") { com.bdcoder.sathi.ui.ContractorScreen {} }
+        // (the medicine form and dialogs are checked in the emulator: this test setup cannot open them)
+        preview("L-history") { HistoryScreen(Store.current, 2) {} }
+        preview("L-settings") { SettingsScreen(Store.current, {}, {}, 0) }
+        preview("L-pin") { com.bdcoder.sathi.ui.PinPad("PIN দিন", "BD সাথী খুলতে", check = { false }) }
+    }
+
     @Test fun settings() { if (wanted) shot("4-settings") { SettingsScreen(Store.current, {}, {}, 0) } }
 }

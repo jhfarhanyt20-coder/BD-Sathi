@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -36,6 +35,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -141,7 +141,9 @@ fun Pill(text: String, fg: Color, bg: Color) {
 
 @Composable
 fun SmallButton(text: String, color: Color, onClick: () -> Unit) {
-    TextButton(onClick = onClick, colors = ButtonDefaults.textButtonColors(containerColor = color, contentColor = Color.White),
+    // white text on strong colours; dark text on a pale button (the light theme's grey), so it stays readable
+    val fg = if (color.luminance() > 0.5f) C.text else Color.White
+    TextButton(onClick = onClick, colors = ButtonDefaults.textButtonColors(containerColor = color, contentColor = fg),
         shape = RoundedCornerShape(12.dp)) {
         Text(text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
     }
@@ -179,24 +181,21 @@ fun Tabs(labels: List<String>, icons: List<androidx.compose.ui.graphics.vector.I
 }
 
 /**
- * The most a dialog's scrolling content may take: it shrinks while the keyboard is open,
- * so the Save and Cancel buttons stay above the keyboard instead of hiding under it.
+ * The most a dialog's scrolling content may take. It also lets the dialog's window shrink when
+ * the keyboard opens (by default it only slides up and the Save button hides under the keyboard);
+ * the content then scrolls in the space that is left.
  */
 @Composable
 fun dialogMax(): androidx.compose.ui.unit.Dp {
-    // a dialog's window only slides up for the keyboard; make it shrink instead, so the size below follows
-    val dialogWindow = (androidx.compose.ui.platform.LocalView.current.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
-    androidx.compose.runtime.SideEffect {
+    val window = (androidx.compose.ui.platform.LocalView.current.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
+    androidx.compose.runtime.LaunchedEffect(window) {
+        val resize = android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+        val mask = android.view.WindowManager.LayoutParams.SOFT_INPUT_MASK_ADJUST
+        // set once, only when it is not set yet (setting it again would lay the window out again)
         @Suppress("DEPRECATION")
-        dialogWindow?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        if (window != null && (window.attributes.softInputMode and mask) != resize) window.setSoftInputMode(resize)
     }
-    val density = androidx.compose.ui.platform.LocalDensity.current
-    val screen = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp
-    val ime = with(density) { androidx.compose.foundation.layout.WindowInsets.ime.getBottom(this).toDp() }
-    // the dialog's own window gets smaller when the keyboard opens (the keyboard height is not told to dialogs)
-    val window = with(density) { androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.height.toDp() }
-    val room = minOf(screen - ime, if (window > 0.dp) window else screen)
-    return (room - 300.dp).coerceIn(140.dp, 520.dp)
+    return 520.dp
 }
 
 @Composable

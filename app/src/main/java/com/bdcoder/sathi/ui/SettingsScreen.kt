@@ -130,7 +130,8 @@ fun SettingsScreen(data: SathiData, back: () -> Unit, askNotifications: () -> Un
                     color = C.muted, fontSize = 15.sp)
                 Slider(value = rate, onValueChange = { rate = it }, valueRange = 0.6f..1.2f,
                     onValueChangeFinished = { Store.update { it.copy(speechRate = rate) } },
-                    colors = SliderDefaults.colors(thumbColor = C.green, activeTrackColor = C.green))
+                    colors = SliderDefaults.colors(thumbColor = C.green, activeTrackColor = C.green, inactiveTrackColor = C.line,
+                        activeTickColor = C.green, inactiveTickColor = C.muted))
                 SmallButton(if (testing) L.t("বলছে...", "Speaking...") else L.t("ভয়েস শুনে দেখুন", "Test the voice"), C.green) {
                     testing = true
                     val text = L.speech("আব্বু", L.t("প্রেশারের ওষুধ", "blood pressure medicine"),
