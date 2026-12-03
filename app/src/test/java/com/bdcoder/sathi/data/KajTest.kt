@@ -56,10 +56,12 @@ class KajTest {
     @Test fun partsSizesAndBackup() {
         Store.init(context); KajStore.init(context)
         val id = KajStore.saveJob(Job(0, ownerName = "করিম সাহেব", area = "মিরপুর ১০", road = "১০", holding = "১২", flat = "৪বি"))
-        assertEquals(Job.DEFAULT_PARTS, KajStore.current.job(id)!!.parts)
+        // a new job has no parts: each trade adds its own
+        assertEquals(emptyList<String>(), KajStore.current.job(id)!!.parts)
+        KajStore.addPart(id, "সিলিং")
         KajStore.saveSize(Size(0, id, "সিলিং", "মাস্টার বেড", SizeKind.AREA, 122.0, 101.0))
         KajStore.addPart(id, "রং"); KajStore.addPart(id, "রং"); KajStore.addPart(id, " ")
-        assertEquals(listOf("সিলিং", "দেওয়াল", "গ্রিল", "রং"), KajStore.current.job(id)!!.parts)
+        assertEquals(listOf("সিলিং", "রং"), KajStore.current.job(id)!!.parts)
         // renaming a part moves its sizes with it
         KajStore.renamePart(id, "সিলিং", "ছাদ")
         assertEquals(1, KajStore.current.sizesOf(id, "ছাদ").size)
@@ -85,6 +87,51 @@ class KajTest {
             {"id":3,"j":1,"part":"গ্রিল","room":"b","kind":"RUNNING","l":120},
             {"id":4,"j":9,"part":"x","room":"c","kind":"RUNNING","l":10}]}"""))
         assertEquals(listOf(3L), d.sizes.map { it.id })
-        assertEquals(Job.DEFAULT_PARTS, d.jobs.single().parts)
+        assertEquals(emptyList<String>(), d.jobs.single().parts)
+    }
+
+    @Test fun anyTradeOwnUnits() {
+        val doors = Size(1, 1, "দরজা", "সব রুম", SizeKind.OTHER, 12.0, unit = "টা")
+        assertEquals(12.0, doors.total, 0.0)
+        assertEquals("১২ টা", Kaj.totalText(SizeKind.OTHER, doors.total, true, doors.unit))
+        val list = listOf(doors, Size(2, 1, "দরজা", "x", SizeKind.OTHER, 3.0, unit = "টা"), Size(3, 1, "দরজা", "y", SizeKind.OTHER, 5.5, unit = "কেজি"),
+            Size(4, 1, "দরজা", "z", SizeKind.AREA, 120.0, 120.0))
+        assertEquals(listOf("100 sq ft", "15 টা", "5.5 কেজি"), Kaj.totals(list, false))
+        assertEquals(doors, Size.from(JSONObject(doors.toJson().toString())))
+        Kaj.heard("দরজা বারো টা").let { assertEquals("দরজা", it.room); assertEquals(12.0, it.amount!!, 0.0); assertEquals("টা", it.unit) }
+        Kaj.heard("তার 30 মিটার").let { assertEquals("তার", it.room); assertEquals(30.0, it.amount!!, 0.0); assertEquals("মিটার", it.unit) }
+        // feet still mean a measured size
+        assertNull(Kaj.heard("কিচেন দশ ফুট").amount)
+        assertEquals(2.5, Kaj.amount("২.৫")!!, 0.0)
+        assertNull(Kaj.amount("0"))
+    }
+
+    @Test fun siteCosts() {
+        assertEquals("সিমেন্ট দশ বস্তা" to 5000L, Hazira.cost("সিমেন্ট দশ বস্তা পাঁচ হাজার টাকা"))
+        assertEquals("রড ৫০ কেজি" to 4500L, Hazira.cost("রড ৫০ কেজি ৪৫০০ টাকা").let { (w, a) -> w.replace("50", "৫০") to a })
+        assertEquals("বালি" to 2500L, Hazira.cost("বালি দুই হাজার পাঁচশো টাকা"))
+        assertEquals("ভ্যান ভাড়া" to 350L, Hazira.cost("ভ্যান ভাড়া সাড়ে তিনশো টাকা"))
+        assertEquals("ইট" to 150000L, Hazira.cost("ইট দেড় লাখ টাকা"))
+        assertEquals("চা নাস্তা" to 200L, Hazira.cost("চা নাস্তা 200"))
+        assertEquals("কিছু একটা" to null, Hazira.cost("কিছু একটা"))
+
+        Store.init(context); KajStore.init(context)
+        val job = KajStore.saveJob(Job(0, area = "মিরপুর ১০", road = "১০"))
+        val linked = KajStore.saveSite(Site(0, jobId = job))
+        val own = KajStore.saveSite(Site(0, name = "গ্রামের বাড়ি", address = "সাভার"))
+        KajStore.saveCost(Cost(0, linked, java.time.LocalDate.of(2026, 12, 1), "সিমেন্ট", 5000))
+        KajStore.saveCost(Cost(0, linked, java.time.LocalDate.of(2026, 12, 2), "বালি", 2500))
+        KajStore.saveCost(Cost(0, own, java.time.LocalDate.of(2026, 12, 2), "ইট", 9000))
+        assertEquals(7500L, KajStore.current.costsOf(linked).sumOf { it.amount })
+        assertEquals("বালি", KajStore.current.costsOf(linked).first().what)
+        assertEquals(KajStore.current, KajData.from(JSONObject(KajStore.current.toJson().toString())))
+        // deleting the job keeps the site and its costs, now on its own with the job's address
+        KajStore.deleteJob(job)
+        val site = KajStore.current.site(linked)!!
+        assertEquals(0L, site.jobId)
+        assertEquals("মিরপুর ১০, রোড ১০", site.name)
+        assertEquals(2, KajStore.current.costsOf(linked).size)
+        KajStore.deleteSite(own)
+        assertEquals(2, KajStore.current.costs.size)
     }
 }

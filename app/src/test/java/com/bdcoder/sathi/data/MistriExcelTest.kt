@@ -75,7 +75,7 @@ class MistriExcelTest {
 
     @Test fun excelFileIsValid() {
         val days = listOf(MistriDay(1, 1, d1, true, 500), MistriDay(2, 1, d1.plusDays(1), false, 0))
-        val job = Job(5, ownerName = "করিম সাহেব", area = "মিরপুর ১০", road = "১০")
+        val job = Job(5, ownerName = "করিম সাহেব", area = "মিরপুর ১০", road = "১০", parts = listOf("সিলিং"))
         val data = KajData(jobs = listOf(job), sizes = listOf(Size(6, 5, "সিলিং", "মাস্টার বেড", SizeKind.AREA, 122.0, 101.0)))
         val out = ByteArrayOutputStream()
         Excel.write(listOf(Excel.mistri(m, days, true), Excel.job(data, job, true)), out)

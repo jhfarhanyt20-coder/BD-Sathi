@@ -25,7 +25,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.HomeWork
-import androidx.compose.material.icons.filled.Looks3
+import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.TableView
 import androidx.compose.material.icons.filled.Roofing
@@ -92,14 +92,15 @@ fun jobLines(j: Job, bn: Boolean = L.bn): List<String> = listOf(
 /** The contractor page: three tabs; the first is the work book (কাজের হিসাব). */
 @Composable
 fun ContractorScreen(data: KajData, tab: Int, selectTab: (Int) -> Unit, back: () -> Unit, openJob: (Long) -> Unit,
-                     openMistri: (Long) -> Unit = {}) {
+                     openMistri: (Long) -> Unit = {}, openSite: (Long) -> Unit = {}) {
     var adding by remember { mutableStateOf(false) }
+    var addingSite by remember { mutableStateOf(false) }
     var addingMistri by remember { mutableStateOf(false) }
     androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().background(C.bg)) {
         Column(Modifier.fillMaxSize()) {
             TopBar(L.t("ঠিকাদার", "Contractor"), onBack = back)
-            Tabs(listOf(L.t("কাজের হিসাব", "Work"), L.t("মিস্ত্রির হিসাব", "Masons"), L.t("ট্যাব ৩", "Tab 3")),
-                listOf(Icons.Filled.HomeWork, Icons.Filled.Groups, Icons.Filled.Looks3), tab.coerceIn(0, 2), C.blue,
+            Tabs(listOf(L.t("কাজের হিসাব", "Work"), L.t("মিস্ত্রির হিসাব", "Masons"), L.t("সাইট খরচ", "Site costs")),
+                listOf(Icons.Filled.HomeWork, Icons.Filled.Groups, Icons.Filled.ReceiptLong), tab.coerceIn(0, 2), C.blue,
                 columns = 3, select = selectTab)
             if (tab == 0) {
                 LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -118,11 +119,18 @@ fun ContractorScreen(data: KajData, tab: Int, selectTab: (Int) -> Unit, back: ()
                 }
             }
             if (tab == 1) MistriList(data, openMistri)
+            if (tab == 2) SiteList(data, openSite)
         }
         if (tab == 0) ExtendedFloatingActionButton(
             onClick = { adding = true }, containerColor = C.blue, contentColor = Color.White,
             icon = { Icon(Icons.Filled.Add, contentDescription = null) },
             text = { Text(L.t("নতুন কাজ", "New work"), fontSize = 18.sp) },
+            modifier = Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(20.dp),
+        )
+        if (tab == 2) ExtendedFloatingActionButton(
+            onClick = { addingSite = true }, containerColor = C.blue, contentColor = Color.White,
+            icon = { Icon(Icons.Filled.Add, contentDescription = null) },
+            text = { Text(L.t("নতুন সাইট", "New site"), fontSize = 18.sp) },
             modifier = Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(20.dp),
         )
         if (tab == 1) ExtendedFloatingActionButton(
@@ -134,6 +142,7 @@ fun ContractorScreen(data: KajData, tab: Int, selectTab: (Int) -> Unit, back: ()
     }
     if (adding) JobDialog(Job(0), close = { adding = false }) { openJob(it) }
     if (addingMistri) MistriDialog(null, close = { addingMistri = false }) { openMistri(it) }
+    if (addingSite) SiteDialog(data, null, close = { addingSite = false }) { openSite(it) }
 }
 
 /** Write or change where the work is and whose it is. */
@@ -207,7 +216,8 @@ fun KajJobScreen(data: KajData, jobId: Long, back: () -> Unit) {
         if (result.resultCode == android.app.Activity.RESULT_OK && !text.isNullOrBlank() && part != null) {
             val h = Kaj.heard(text)
             heard = text
-            size = Size(0, job.id, part, h.room, if (h.width != null || h.length == null) SizeKind.AREA else SizeKind.RUNNING,
+            size = if (h.amount != null) Size(0, job.id, part, h.room, SizeKind.OTHER, h.amount, unit = h.unit)
+            else Size(0, job.id, part, h.room, if (h.width != null || h.length == null) SizeKind.AREA else SizeKind.RUNNING,
                 h.length ?: 0.0, h.width ?: 0.0)
         }
     }
@@ -216,7 +226,8 @@ fun KajJobScreen(data: KajData, jobId: Long, back: () -> Unit) {
             .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, if (L.bn) "bn-BD" else "en-US")
             .putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT,
-                L.t("বলুন, যেমন: মাস্টার বেড দশ ফুট দুই ইঞ্চি বাই আট ফুট পাঁচ ইঞ্চি", "Say e.g.: master bed ten feet two inch by eight feet five inch"))
+                L.t("বলুন, যেমন: মাস্টার বেড দশ ফুট দুই ইঞ্চি বাই আট ফুট পাঁচ ইঞ্চি, অথবা: দরজা বারো টা",
+                    "Say e.g.: master bed ten feet two inch by eight feet five inch, or: doors twelve pcs"))
         runCatching { listen.launch(intent) }.onFailure {
             android.widget.Toast.makeText(context, L.t("এই ফোনে মুখে বলে লেখার সুবিধা নেই। Google অ্যাপ চালু আছে কিনা দেখুন।",
                 "This phone has no speech typing. Check that the Google app is on."), android.widget.Toast.LENGTH_LONG).show()
@@ -244,7 +255,8 @@ fun KajJobScreen(data: KajData, jobId: Long, back: () -> Unit) {
             if (i == job.parts.size) newPart = true else partIndex = i
         }
         if (part == null) {
-            Text(L.t("\"+ নতুন\" চেপে একটা ভাগ যোগ করুন (যেমন সিলিং)।", "Tap \"+ New\" to add a part (e.g. ceiling)."),
+            Text(L.t("\"+ নতুন\" চেপে আপনার কাজের ভাগ যোগ করুন, যেমন: রং, ওয়্যারিং, দরজা, প্লাম্বিং।",
+                "Tap \"+ New\" to add the parts of your work, e.g. paint, wiring, doors, plumbing."),
                 color = C.muted, fontSize = 16.sp, modifier = Modifier.padding(16.dp))
             return@Column
         }
@@ -269,20 +281,17 @@ fun KajJobScreen(data: KajData, jobId: Long, back: () -> Unit) {
                 Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(C.card).clickable { heard = ""; size = s }
                     .padding(horizontal = 12.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text(s.room.ifBlank { L.t("রুম", "Room") }, color = C.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-                        Text(Kaj.length(s.length, L.bn) + if (s.kind == SizeKind.AREA) " × " + Kaj.length(s.width, L.bn) else "",
+                        Text(s.room.ifBlank { "–" }, color = C.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                        if (s.kind != SizeKind.OTHER) Text(Kaj.length(s.length, L.bn) + if (s.kind == SizeKind.AREA) " × " + Kaj.length(s.width, L.bn) else "",
                             color = C.muted, fontSize = 14.sp)
                     }
-                    Text(Kaj.totalText(s.kind, s.total, L.bn), color = C.text, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    Text(Kaj.totalText(s.kind, s.total, L.bn, s.unit), color = C.text, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                 }
             }
             if (sizes.isNotEmpty()) item {
                 Card(Modifier.fillMaxWidth(), color = C.cardHigh) {
                     Text(L.t("মোট ", "Total ") + part, color = C.muted, fontSize = 15.sp)
-                    for (k in SizeKind.entries) {
-                        val t = sizes.filter { it.kind == k }
-                        if (t.isNotEmpty()) Text(Kaj.totalText(k, t.sumOf { it.total }, L.bn), color = C.text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                    }
+                    Kaj.totals(sizes, L.bn).forEach { Text(it, color = C.text, fontSize = 20.sp, fontWeight = FontWeight.Bold) }
                 }
             }
             item { Spacer(Modifier.height(30.dp)) }
@@ -343,9 +352,11 @@ private fun SizeDialog(start: Size, heard: String, close: () -> Unit) {
     var li by remember { mutableStateOf(inch(start.length)) }
     var wf by remember { mutableStateOf(ft(start.width)) }
     var wi by remember { mutableStateOf(inch(start.width)) }
-    val length = Kaj.inches(lf, li)
+    var qty by remember { mutableStateOf(if (start.kind == SizeKind.OTHER && start.length > 0) Kaj.number(start.length, false) else "") }
+    var unit by remember { mutableStateOf(start.unit) }
+    val length = if (kind == SizeKind.OTHER) Kaj.amount(qty) else Kaj.inches(lf, li)
     val width = Kaj.inches(wf, wi)
-    val ok = length != null && (kind == SizeKind.RUNNING || width != null)
+    val ok = length != null && (kind != SizeKind.AREA || width != null)
     AlertDialog(
         onDismissRequest = close,
         title = { Text(start.part) },
@@ -353,19 +364,33 @@ private fun SizeDialog(start: Size, heard: String, close: () -> Unit) {
             Column(Modifier.heightIn(max = dialogMax()).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (heard.isNotBlank()) Text(L.t("শুনেছি: ", "Heard: ") + "\"$heard\"", color = C.muted, fontSize = 14.sp)
                 OutlinedTextField(room, { room = it.take(40) }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-                    label = { Text(L.t("কোন রুম (যেমন: মাস্টার বেড)", "Which room (e.g. master bed)")) })
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    label = { Text(L.t("কোথায় / কী (যেমন: মাস্টার বেড)", "Where / what (e.g. master bed)")) })
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     for (k in SizeKind.entries) {
                         val on = kind == k
-                        Text(if (k == SizeKind.AREA) L.t("স্কয়ার ফিট", "Square feet") else L.t("রানিং ফিট", "Running feet"),
+                        Text(when (k) {
+                            SizeKind.AREA -> L.t("স্কয়ার ফিট", "Square ft")
+                            SizeKind.RUNNING -> L.t("রানিং ফিট", "Running ft")
+                            SizeKind.OTHER -> L.t("অন্য মাপ", "Other")
+                        },
                             color = if (on) Color.White else C.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.clip(RoundedCornerShape(50)).background(if (on) C.blue else C.cardHigh)
                                 .clickable { kind = k }.padding(horizontal = 14.dp, vertical = 9.dp))
                     }
                 }
-                FeetInch(L.t("লম্বা", "Length"), lf, { lf = it }, li, { li = it })
-                if (kind == SizeKind.AREA) FeetInch(L.t("চওড়া", "Width"), wf, { wf = it }, wi, { wi = it })
-                if (ok) Text("= " + Kaj.totalText(kind, Kaj.total(kind, length!!, width ?: 0.0), L.bn),
+                if (kind == SizeKind.OTHER) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        OutlinedTextField(qty, { qty = it.take(10) }, singleLine = true, modifier = Modifier.weight(1f),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), isError = qty.isNotBlank() && length == null,
+                            label = { Text(L.t("কত", "How much")) })
+                        OutlinedTextField(unit, { unit = it.take(15) }, singleLine = true, modifier = Modifier.weight(1f),
+                            label = { Text(L.t("একক (টা, কেজি, মিটার...)", "Unit (pcs, kg, m...)")) })
+                    }
+                } else {
+                    FeetInch(L.t("লম্বা", "Length"), lf, { lf = it }, li, { li = it })
+                    if (kind == SizeKind.AREA) FeetInch(L.t("চওড়া", "Width"), wf, { wf = it }, wi, { wi = it })
+                }
+                if (ok) Text("= " + Kaj.totalText(kind, Kaj.total(kind, length!!, width ?: 0.0), L.bn, unit.trim()),
                     color = C.green, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                 if (start.id > 0) TextButton(onClick = { KajStore.deleteSize(start.id); close() }) { Text(L.t("এই মাপ মুছুন", "Delete this size"), color = C.red) }
             }
@@ -373,7 +398,8 @@ private fun SizeDialog(start: Size, heard: String, close: () -> Unit) {
         confirmButton = {
             TextButton(enabled = ok, onClick = {
                 KajStore.saveSize(start.copy(room = room.trim(), kind = kind, length = length ?: return@TextButton,
-                    width = if (kind == SizeKind.AREA) width ?: return@TextButton else 0.0))
+                    width = if (kind == SizeKind.AREA) width ?: return@TextButton else 0.0,
+                    unit = if (kind == SizeKind.OTHER) unit.trim() else ""))
                 close()
             }) { Text(L.t("রাখুন", "Save")) }
         },

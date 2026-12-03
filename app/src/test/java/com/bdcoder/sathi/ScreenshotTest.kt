@@ -132,17 +132,22 @@ class ScreenshotTest {
     private fun kajSample() {
         com.bdcoder.sathi.data.KajStore.update {
             com.bdcoder.sathi.data.KajData(
-                jobs = listOf(com.bdcoder.sathi.data.Job(1, "করিম সাহেব", "01711000000", "মিরপুর ১০", "১০", "১২", "রহমান টাওয়ার", "৭", "৪বি", createdAt = 2),
+                jobs = listOf(com.bdcoder.sathi.data.Job(1, "করিম সাহেব", "01711000000", "মিরপুর ১০", "১০", "১২", "রহমান টাওয়ার", "৭", "৪বি", listOf("সিলিং", "দেওয়াল", "দরজা"), createdAt = 2),
                     com.bdcoder.sathi.data.Job(2, "জামাল সাহেব", "", "উত্তরা", "৫", "৩", createdAt = 1)),
                 sizes = listOf(
                     com.bdcoder.sathi.data.Size(3, 1, "সিলিং", "মাস্টার বেড", com.bdcoder.sathi.data.SizeKind.AREA, 122.0, 101.0),
                     com.bdcoder.sathi.data.Size(4, 1, "সিলিং", "ড্রয়িং", com.bdcoder.sathi.data.SizeKind.AREA, 150.0, 132.0),
-                    com.bdcoder.sathi.data.Size(5, 1, "সিলিং", "বারান্দা কার্নিশ", com.bdcoder.sathi.data.SizeKind.RUNNING, 384.0)),
+                    com.bdcoder.sathi.data.Size(5, 1, "সিলিং", "বারান্দা কার্নিশ", com.bdcoder.sathi.data.SizeKind.RUNNING, 384.0),
+                    com.bdcoder.sathi.data.Size(6, 1, "সিলিং", "লাইট বসানো", com.bdcoder.sathi.data.SizeKind.OTHER, 12.0, unit = "টা")),
                 nextId = 20,
                 mistris = listOf(com.bdcoder.sathi.data.Mistri(11, "করিম মিস্ত্রি", "01800111222", rate = 800, createdAt = 2),
                     com.bdcoder.sathi.data.Mistri(12, "জসিম", rate = 600, createdAt = 1, closedOn = java.time.LocalDate.now().minusDays(1))),
                 days = (0..3).map { b -> com.bdcoder.sathi.data.MistriDay(13L + b, 11, java.time.LocalDate.now().minusDays(b.toLong()), b != 2,
-                    if (b == 1) 500 else if (b == 2) 200 else 0) })
+                    if (b == 1) 500 else if (b == 2) 200 else 0) },
+                sites = listOf(com.bdcoder.sathi.data.Site(30, jobId = 1, createdAt = 2), com.bdcoder.sathi.data.Site(31, name = "গ্রামের বাড়ি", address = "সাভার, ঢাকা", createdAt = 1)),
+                costs = listOf(com.bdcoder.sathi.data.Cost(32, 30, java.time.LocalDate.now().minusDays(1), "সিমেন্ট ১০ বস্তা", 5000),
+                    com.bdcoder.sathi.data.Cost(33, 30, java.time.LocalDate.now(), "বালি ১ ট্রাক", 2500),
+                    com.bdcoder.sathi.data.Cost(34, 30, java.time.LocalDate.now(), "ভ্যান ভাড়া", 350)))
         }
     }
 
@@ -158,6 +163,8 @@ class ScreenshotTest {
         preview("job") { com.bdcoder.sathi.ui.KajJobScreen(k, 1) {} }
         preview("masons") { com.bdcoder.sathi.ui.ContractorScreen(k, 1, {}, {}, {}) }
         preview("mason") { com.bdcoder.sathi.ui.MistriScreen(k, 11) {} }
+        preview("sites") { com.bdcoder.sathi.ui.ContractorScreen(k, 2, {}, {}, {}) }
+        preview("site") { com.bdcoder.sathi.ui.SiteScreen(k, 30) {} }
     }
 
     /** Every screen in the light theme (SATHI_PREVIEW=1), to catch dark-only colours early. */
@@ -174,6 +181,8 @@ class ScreenshotTest {
         preview("L-job") { com.bdcoder.sathi.ui.KajJobScreen(k, 1) {} }
         preview("L-masons") { com.bdcoder.sathi.ui.ContractorScreen(k, 1, {}, {}, {}) }
         preview("L-mason") { com.bdcoder.sathi.ui.MistriScreen(k, 11) {} }
+        preview("L-sites") { com.bdcoder.sathi.ui.ContractorScreen(k, 2, {}, {}, {}) }
+        preview("L-site") { com.bdcoder.sathi.ui.SiteScreen(k, 30) {} }
         // (the medicine form and dialogs are checked in the emulator: this test setup cannot open them)
         preview("L-history") { HistoryScreen(Store.current, 2) {} }
         preview("L-settings") { SettingsScreen(Store.current, {}, {}, 0) }

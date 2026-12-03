@@ -111,6 +111,22 @@ object Excel {
         return s
     }
 
+    /** A site's costs: details, every cost, the total. */
+    fun site(data: KajData, site: Site, title: String, lines: List<String>, bn: Boolean): Sheet {
+        val s = Sheet(title)
+        fun t(b: String, e: String) = if (bn) b else e
+        s.head(t("সাইট খরচ", "Site costs"))
+        s.row(title)
+        lines.forEach { s.row(it) }
+        s.blank()
+        s.head(t("তারিখ", "Date"), t("কী খরচ", "What"), t("টাকা", "Taka"))
+        val costs = data.costsOf(site.id).sortedBy { it.date }
+        costs.forEach { c -> s.row(c.date.toString(), c.what, c.amount) }
+        s.blank()
+        s.head(t("মোট খরচ (টাকা)", "Spent in all (Tk)"), null, costs.sumOf { it.amount })
+        return s
+    }
+
     /** A job's address, then every part with its room sizes and totals. */
     fun job(data: KajData, j: Job, bn: Boolean): Sheet {
         val s = Sheet(listOf(j.area, j.road).filter { it.isNotBlank() }.joinToString(" ").ifBlank { "Work" })
@@ -125,15 +141,18 @@ object Excel {
             s.blank()
             s.head(part)
             if (sizes.isEmpty()) { s.row(t("কোনো মাপ নেই", "No sizes")); continue }
-            s.head(t("রুম", "Room"), t("লম্বা", "Length"), t("চওড়া", "Width"), t("ধরন", "Kind"), t("মোট", "Total"))
-            sizes.forEach { z ->
-                s.row(z.room, Kaj.length(z.length, bn), if (z.kind == SizeKind.AREA) Kaj.length(z.width, bn) else "",
-                    if (z.kind == SizeKind.AREA) t("স্কয়ার ফিট", "sq ft") else t("রানিং ফিট", "running ft"), Math.round(z.total * 100) / 100.0)
+            s.head(t("কোথায় / কী", "Where / what"), t("লম্বা", "Length"), t("চওড়া", "Width"), t("একক", "Unit"), t("মোট", "Total"))
+            fun unitOf(z: Size) = when (z.kind) {
+                SizeKind.AREA -> t("স্কয়ার ফিট", "sq ft")
+                SizeKind.RUNNING -> t("রানিং ফিট", "running ft")
+                SizeKind.OTHER -> z.unit
             }
-            for (k in SizeKind.entries) {
-                val list = sizes.filter { it.kind == k }
-                if (list.isNotEmpty()) s.row(t("মোট ", "Total ") + (if (k == SizeKind.AREA) t("স্কয়ার ফিট", "sq ft") else t("রানিং ফিট", "running ft")),
-                    null, null, null, Math.round(list.sumOf { it.total } * 100) / 100.0)
+            sizes.forEach { z ->
+                s.row(z.room, if (z.kind == SizeKind.OTHER) "" else Kaj.length(z.length, bn), if (z.kind == SizeKind.AREA) Kaj.length(z.width, bn) else "",
+                    unitOf(z), Math.round(z.total * 100) / 100.0)
+            }
+            sizes.groupBy { it.kind to unitOf(it) }.forEach { (k, list) ->
+                s.row(t("মোট ", "Total ") + k.second, null, null, null, Math.round(list.sumOf { it.total } * 100) / 100.0)
             }
         }
         return s

@@ -33,7 +33,8 @@ data class Job(
         .put("buildingNo", buildingNo).put("flat", flat).put("parts", JSONArray(parts)).put("createdAt", createdAt)
 
     companion object {
-        val DEFAULT_PARTS = listOf("সিলিং", "দেওয়াল", "গ্রিল")
+        /** a new job has no parts: each person adds the parts of their own trade */
+        val DEFAULT_PARTS = emptyList<String>()
 
         fun from(o: JSONObject) = Job(
             id = o.getLong("id"),
@@ -47,8 +48,11 @@ data class Job(
     }
 }
 
-/** How a size is counted: length x width in square feet, or length only in running feet. */
-enum class SizeKind { AREA, RUNNING }
+/**
+ * How a size is counted: length x width in square feet, length only in running feet, or any
+ * other amount in the person's own unit (12 টা, 5 কেজি, 30 মিটার, 8 ঘণ্টা...), for any trade.
+ */
+enum class SizeKind { AREA, RUNNING, OTHER }
 
 /** One measured room in one part of a job: "মাস্টার বেড, 10 ft 2 in x 8 ft 5 in". Lengths in inches. */
 data class Size(
@@ -61,20 +65,22 @@ data class Size(
     val length: Double,
     /** width in inches (AREA only) */
     val width: Double = 0.0,
+    /** OTHER: the person's own unit ("টা", "কেজি"...); the amount is in [length] */
+    val unit: String = "",
 ) {
-    /** square feet (AREA) or running feet (RUNNING) */
+    /** square feet (AREA), running feet (RUNNING) or the amount (OTHER) */
     val total: Double get() = Kaj.total(kind, length, width)
 
     fun toJson(): JSONObject = JSONObject().put("id", id).put("j", jobId).put("part", part).put("room", room)
-        .put("kind", kind.name).put("l", length).put("w", width)
+        .put("kind", kind.name).put("l", length).put("w", width).put("u", unit)
 
     companion object {
         fun from(o: JSONObject): Size {
             val kind = SizeKind.valueOf(o.getString("kind"))
             val l = o.getDouble("l"); val w = o.optDouble("w", 0.0)
-            require(l > 0 && !l.isNaN() && (kind == SizeKind.RUNNING || (w > 0 && !w.isNaN())))
+            require(l > 0 && !l.isNaN() && (kind != SizeKind.AREA || (w > 0 && !w.isNaN())))
             return Size(o.getLong("id"), o.getLong("j"), o.optString("part"), o.optString("room"), kind, l,
-                if (kind == SizeKind.AREA) w else 0.0)
+                if (kind == SizeKind.AREA) w else 0.0, if (kind == SizeKind.OTHER) o.optString("u") else "")
         }
     }
 }
@@ -118,13 +124,54 @@ data class MistriDay(
     }
 }
 
+/**
+ * A site for spending (সাইট খরচ): either one of the jobs in the work book ([jobId]), whose name and
+ * address are used, or written on its own ([name], [address]).
+ */
+data class Site(
+    val id: Long,
+    /** the job in the work book; 0 = written on its own */
+    val jobId: Long = 0,
+    val name: String = "",
+    val address: String = "",
+    val createdAt: Long = 0,
+) {
+    fun toJson(): JSONObject = JSONObject().put("id", id).put("jobId", jobId).put("name", name).put("address", address).put("createdAt", createdAt)
+
+    companion object {
+        fun from(o: JSONObject) = Site(o.getLong("id"), o.optLong("jobId"), o.optString("name"), o.optString("address"), o.optLong("createdAt"))
+    }
+}
+
+/** One cost at a site: what (details) and how many taka, on a day. */
+data class Cost(
+    val id: Long,
+    val siteId: Long,
+    val date: java.time.LocalDate,
+    val what: String,
+    /** taka */
+    val amount: Long,
+) {
+    fun toJson(): JSONObject = JSONObject().put("id", id).put("s", siteId).put("d", date.toString()).put("what", what).put("a", amount)
+
+    companion object {
+        fun from(o: JSONObject) = Cost(o.getLong("id"), o.getLong("s"), java.time.LocalDate.parse(o.getString("d")), o.optString("what"),
+            o.getLong("a").also { require(it > 0) })
+    }
+}
+
 data class KajData(
     val jobs: List<Job> = emptyList(),
     val sizes: List<Size> = emptyList(),
     val nextId: Long = 1,
     val mistris: List<Mistri> = emptyList(),
     val days: List<MistriDay> = emptyList(),
+    val sites: List<Site> = emptyList(),
+    val costs: List<Cost> = emptyList(),
 ) {
+    fun site(id: Long) = sites.firstOrNull { it.id == id }
+    /** a site's costs, newest first */
+    fun costsOf(siteId: Long) = costs.filter { it.siteId == siteId }.sortedWith(compareByDescending<Cost> { it.date }.thenByDescending { it.id })
     fun job(id: Long) = jobs.firstOrNull { it.id == id }
     fun sizesOf(jobId: Long, part: String) = sizes.filter { it.jobId == jobId && it.part == part }
     fun mistri(id: Long) = mistris.firstOrNull { it.id == id }
@@ -134,6 +181,7 @@ data class KajData(
     fun toJson(): JSONObject = JSONObject().put("version", 1)
         .put("jobs", JSONArray(jobs.map { it.toJson() })).put("sizes", JSONArray(sizes.map { it.toJson() })).put("nextId", nextId)
         .put("mistris", JSONArray(mistris.map { it.toJson() })).put("days", JSONArray(days.map { it.toJson() }))
+        .put("sites", JSONArray(sites.map { it.toJson() })).put("costs", JSONArray(costs.map { it.toJson() }))
 
     companion object {
         fun from(o: JSONObject): KajData {
@@ -148,8 +196,13 @@ data class KajData(
             val mids = mistris.map { it.id }.toSet()
             // one row per mason and day
             val days = list("days", MistriDay::from).filter { it.mistriId in mids }.distinctBy { it.mistriId to it.date }
-            val max = (jobs.map { it.id } + sizes.map { it.id } + mistris.map { it.id } + days.map { it.id }).maxOrNull() ?: 0
-            return KajData(jobs, sizes, maxOf(o.optLong("nextId", 1), max + 1), mistris, days)
+            // a site whose job was deleted keeps standing on its own
+            val sites = list("sites", Site::from).map { if (it.jobId != 0L && it.jobId !in ids) it.copy(jobId = 0) else it }
+            val sids = sites.map { it.id }.toSet()
+            val costs = list("costs", Cost::from).filter { it.siteId in sids }
+            val max = (jobs.map { it.id } + sizes.map { it.id } + mistris.map { it.id } + days.map { it.id } +
+                sites.map { it.id } + costs.map { it.id }).maxOrNull() ?: 0
+            return KajData(jobs, sizes, maxOf(o.optLong("nextId", 1), max + 1), mistris, days, sites, costs)
         }
     }
 }
@@ -185,6 +238,54 @@ object Hazira {
         return t.toLongOrNull()?.takeIf { it in 0..99_999_999 }
     }
 
+    private val UNIT = mapOf("এক" to 1, "দুই" to 2, "দু" to 2, "তিন" to 3, "চার" to 4, "পাঁচ" to 5, "ছয়" to 6, "ছয়" to 6, "সাত" to 7,
+        "আট" to 8, "নয়" to 9, "নয়" to 9, "দশ" to 10, "এগারো" to 11, "বারো" to 12, "তেরো" to 13, "চৌদ্দ" to 14, "পনেরো" to 15,
+        "ষোলো" to 16, "সতেরো" to 17, "আঠারো" to 18, "উনিশ" to 19, "বিশ" to 20, "পঁচিশ" to 25, "ত্রিশ" to 30, "চল্লিশ" to 40,
+        "পঞ্চাশ" to 50, "ষাট" to 60, "সত্তর" to 70, "আশি" to 80, "নব্বই" to 90,
+        "one" to 1, "two" to 2, "three" to 3, "four" to 4, "five" to 5, "six" to 6, "seven" to 7, "eight" to 8, "nine" to 9, "ten" to 10)
+    private val HALF = mapOf("দেড়" to 1.5, "দেড়" to 1.5, "আড়াই" to 2.5, "আড়াই" to 2.5)
+    private val MULT = mapOf("শো" to 100, "শ" to 100, "শত" to 100, "hundred" to 100, "হাজার" to 1000, "thousand" to 1000, "লাখ" to 100000, "লক্ষ" to 100000)
+    private val TAKA = setOf("টাকা", "টাকার", "taka", "tk", "৳")
+
+    private fun numberWord(w: String): Boolean = w.toDoubleOrNull() != null || w in UNIT || w in HALF || w in MULT ||
+        w == "সাড়ে" || w == "সাড়ে" || MULT.keys.any { m -> w.endsWith(m) && w.length > m.length && numberWord(w.removeSuffix(m)) }
+
+    /** the value of number words: "পাঁচ হাজার" 5000, "দেড়শো" 150, "সাড়ে তিন হাজার" 3500, "2500" */
+    fun words(ws: List<String>): Long? {
+        var total = 0.0; var current = 0.0; var half = false; var any = false
+        fun add(n: Double) { current += n + if (half) 0.5 else 0.0; half = false; any = true }
+        for (w in ws) {
+            val n = w.toDoubleOrNull()
+            when {
+                n != null -> add(n)
+                w in UNIT -> add(UNIT.getValue(w).toDouble())
+                w in HALF -> add(HALF.getValue(w))
+                w == "সাড়ে" || w == "সাড়ে" -> half = true
+                w in MULT -> { val m = MULT.getValue(w); if (m >= 1000) { total += (if (current == 0.0) 1.0 else current) * m; current = 0.0 } else current = (if (current == 0.0) 1.0 else current) * m; any = true }
+                else -> MULT.keys.filter { w.endsWith(it) && w.length > it.length }.maxByOrNull { it.length }?.let { m ->
+                    words(listOf(w.removeSuffix(m)))?.let { base -> add(0.0); current = (current + base) * MULT.getValue(m) }
+                }
+            }
+        }
+        total += current
+        return if (any && total > 0) Math.round(total) else null
+    }
+
+    /** What was said for one cost: "সিমেন্ট দশ বস্তা পাঁচ হাজার টাকা" -> ("সিমেন্ট দশ বস্তা", 5000) */
+    fun cost(text: String): Pair<String, Long?> {
+        val ws = text.map { c -> BN.indexOf(c).let { i -> if (i >= 0) '0' + i else c } }.joinToString("")
+            .replace(Regex("[,।]"), " ").replace(Regex("(\\d)(টাকা|tk)"), "$1 $2").split(Regex("\\s+")).filter { it.isNotBlank() }
+        val takaAt = ws.indexOfLast { it.lowercase() in TAKA }
+        // the amount is the number right before "টাকা"; without "টাকা", the number at the end
+        val end = if (takaAt >= 0) takaAt else ws.size
+        var start = end
+        while (start > 0 && numberWord(ws[start - 1].lowercase())) start--
+        val amount = if (start < end) words(ws.subList(start, end).map { it.lowercase() }) else null
+        val what = (ws.subList(0, if (amount != null) start else end) + if (takaAt >= 0) ws.subList(takaAt + 1, ws.size) else emptyList())
+            .filterNot { it.lowercase() in TAKA }.joinToString(" ")
+        return what to amount
+    }
+
     /** 125000 -> "১,২৫,০০০" (Bangla lakh grouping) */
     fun format(taka: Long, bangla: Boolean): String {
         val neg = taka < 0
@@ -201,8 +302,11 @@ object Kaj {
     private fun ascii(t: String) = t.map { c -> BN.indexOf(c).let { i -> if (i >= 0) '0' + i else c } }.joinToString("")
 
     /** square feet for length x width (inches), or running feet for a length */
-    fun total(kind: SizeKind, length: Double, width: Double): Double =
-        if (kind == SizeKind.AREA) length * width / 144.0 else length / 12.0
+    fun total(kind: SizeKind, length: Double, width: Double): Double = when (kind) {
+        SizeKind.AREA -> length * width / 144.0
+        SizeKind.RUNNING -> length / 12.0
+        SizeKind.OTHER -> length
+    }
 
     /** feet and inches as typed in two boxes: ("10", "2") = 122 inches; null when not a size */
     fun inches(feet: String, inch: String): Double? {
@@ -233,9 +337,21 @@ object Kaj {
         return if (bangla) t.map { c -> if (c in '0'..'9') BN[c - '0'] else c }.joinToString("") else t
     }
 
-    /** "৮৫.৫৭ স্কয়ার ফিট" / "৩২ রানিং ফিট" */
-    fun totalText(kind: SizeKind, v: Double, bangla: Boolean) = number(v, bangla) +
-        if (kind == SizeKind.AREA) (if (bangla) " স্কয়ার ফিট" else " sq ft") else (if (bangla) " রানিং ফিট" else " running ft")
+    /** "৮৫.৫৭ স্কয়ার ফিট" / "৩২ রানিং ফিট" / "১২ টা" */
+    fun totalText(kind: SizeKind, v: Double, bangla: Boolean, unit: String = "") = number(v, bangla) + when (kind) {
+        SizeKind.AREA -> if (bangla) " স্কয়ার ফিট" else " sq ft"
+        SizeKind.RUNNING -> if (bangla) " রানিং ফিট" else " running ft"
+        SizeKind.OTHER -> if (unit.isBlank()) "" else " $unit"
+    }
+
+    /** a plain amount as typed: "12", "১২", "2.5"; null when not a positive number */
+    fun amount(text: String): Double? = ascii(text).replace(",", "").trim().toDoubleOrNull()?.takeIf { it > 0 && !it.isNaN() && it < 1e9 }
+
+    /** the totals of some sizes, one line per kind (and per unit for OTHER) */
+    fun totals(sizes: List<Size>, bangla: Boolean): List<String> =
+        sizes.groupBy { it.kind to if (it.kind == SizeKind.OTHER) it.unit.trim() else "" }.entries
+            .sortedBy { it.key.first.ordinal }
+            .map { (k, list) -> totalText(k.first, list.sumOf { it.total }, bangla, k.second) }
 
     private val WORDS: Map<String, Int> = listOf(
         "এক", "দুই", "তিন", "চার", "পাঁচ", "ছয়", "সাত", "আট", "নয়", "দশ",
@@ -276,8 +392,8 @@ object Kaj {
         return inches.takeIf { found && it > 0 }
     }
 
-    /** What was said or typed for one room: name, length and (for an area) width. */
-    data class Heard(val room: String, val length: Double?, val width: Double?)
+    /** What was said or typed for one item: name, length and (for an area) width; or an amount and unit. */
+    data class Heard(val room: String, val length: Double?, val width: Double?, val amount: Double? = null, val unit: String = "")
 
     /** "মাস্টার বেড দশ ফুট দুই ইঞ্চি বাই আট ফুট পাঁচ ইঞ্চি" -> room "মাস্টার বেড", 122 in, 101 in */
     fun heard(text: String): Heard {
@@ -290,6 +406,15 @@ object Kaj {
         }
         val room = (if (firstNumber < 0) words else words.take(firstNumber)).joinToString(" ")
         val lengthText = if (firstNumber < 0) "" else words.drop(firstNumber).joinToString(" ")
+        // no feet or inches said and no "by": an amount in the person's own unit ("১২ টা", "৫ কেজি")
+        val measured = Regex("(ফুট|ফিট|feet|foot|ft|ইঞ্চি|ইঞ্চ|inch|in\\b|'|\")").containsMatchIn(lengthText.lowercase())
+        if (!measured && sides.size == 1 && firstNumber >= 0) {
+            val rest = words.drop(firstNumber)
+            var n = 0
+            while (n < rest.size && (rest[n].toDoubleOrNull() != null || WORDS.containsKey(rest[n].lowercase()))) n++
+            val value = rest.take(n).sumOf { it.toDoubleOrNull() ?: WORDS.getValue(it.lowercase()).toDouble() }
+            if (value > 0) return Heard(room, null, null, value, rest.drop(n).joinToString(" "))
+        }
         return Heard(room, side(lengthText), sides.getOrNull(1)?.let { side(it) })
     }
 }
@@ -351,7 +476,16 @@ object KajStore {
         return id
     }
 
-    fun deleteJob(id: Long) = update { d -> d.copy(jobs = d.jobs.filterNot { it.id == id }, sizes = d.sizes.filterNot { it.jobId == id }) }
+    fun deleteJob(id: Long) = update { d ->
+        // a site linked to this job keeps its costs and stands on its own, with the job's address written in
+        val job = d.job(id)
+        d.copy(jobs = d.jobs.filterNot { it.id == id }, sizes = d.sizes.filterNot { it.jobId == id },
+            sites = d.sites.map { if (it.jobId == id) it.copy(jobId = 0, name = it.name.ifBlank { job?.let { j -> siteName(j) } ?: "" }) else it })
+    }
+
+    /** a short name for a job: "মিরপুর ১০, রোড ১০, বাসা ১২" */
+    fun siteName(j: Job) = listOfNotNull(j.area.takeIf { it.isNotBlank() }, j.road.takeIf { it.isNotBlank() }?.let { "রোড $it" },
+        j.holding.takeIf { it.isNotBlank() }?.let { "বাসা $it" }, j.buildingName.takeIf { it.isNotBlank() }).joinToString(", ")
 
     /** adds a sub-tab to a job (ignored when the name is empty or already there) */
     fun addPart(jobId: Long, name: String) = update { d ->
@@ -401,6 +535,25 @@ object KajStore {
     }
 
     fun deleteDay(id: Long) = update { d -> d.copy(days = d.days.filterNot { it.id == id }) }
+
+    /** a new site (id 0) or a changed one; returns its id */
+    fun saveSite(site: Site): Long {
+        var id = site.id
+        update { d ->
+            if (id > 0 && d.sites.any { it.id == id }) d.copy(sites = d.sites.map { if (it.id == id) site else it })
+            else { id = d.nextId; d.copy(sites = d.sites + site.copy(id = id, createdAt = System.currentTimeMillis()), nextId = id + 1) }
+        }
+        return id
+    }
+
+    fun deleteSite(id: Long) = update { d -> d.copy(sites = d.sites.filterNot { it.id == id }, costs = d.costs.filterNot { it.siteId == id }) }
+
+    fun saveCost(c: Cost) = update { d ->
+        if (c.id > 0 && d.costs.any { it.id == c.id }) d.copy(costs = d.costs.map { if (it.id == c.id) c else it })
+        else d.copy(costs = d.costs + c.copy(id = d.nextId), nextId = d.nextId + 1)
+    }
+
+    fun deleteCost(id: Long) = update { d -> d.copy(costs = d.costs.filterNot { it.id == id }) }
 
     fun deleteSize(id: Long) = update { d -> d.copy(sizes = d.sizes.filterNot { it.id == id }) }
 }
