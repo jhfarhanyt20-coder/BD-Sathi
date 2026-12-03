@@ -74,6 +74,19 @@ data class Medicine(
     fun doseFor(time: LocalTime): String = doseAt[time.toString()]?.takeIf { it.isNotBlank() } ?: dose
     fun perTakeFor(time: LocalTime): Int = perTakeAt[time.toString()]?.takeIf { it > 0 } ?: perTake
 
+    /** tablets used on an average day (some weekdays only, every other day... counted in) */
+    val perDay: Double
+        get() = if (asNeeded || times.isEmpty()) 0.0
+        else times.sumOf { perTakeFor(it) } * (if (weekdays.isEmpty()) 7 else weekdays.size) / 7.0 / everyDays.coerceAtLeast(1)
+
+    /** about how many more days the stock lasts; null when the stock is not counted or there is no schedule */
+    val daysLeft: Int?
+        get() {
+            val s = stock ?: return null
+            if (perDay <= 0.0) return null
+            return (s / perDay).toInt()
+        }
+
     /** enough for about three more days or less */
     val lowStock: Boolean
         get() = stock != null && stock <= (times.sumOf { perTakeFor(it) }.coerceAtLeast(1) * 3)

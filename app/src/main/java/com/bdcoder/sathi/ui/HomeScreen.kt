@@ -16,6 +16,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Medication
+import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
@@ -43,10 +44,11 @@ import java.time.LocalDateTime
  * Categories of the app. Each one is its own part; a new category is one more
  * entry here plus its screens.
  */
-enum class Category { MEDICINE }
+enum class Category { MEDICINE, HISAB }
 
 @Composable
-fun HomeScreen(data: SathiData, open: (Category) -> Unit, settings: () -> Unit) {
+fun HomeScreen(data: SathiData, open: (Category) -> Unit, settings: () -> Unit,
+               hisab: com.bdcoder.sathi.data.HisabData = com.bdcoder.sathi.data.HisabData()) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val update by com.bdcoder.sathi.update.Updater.state.collectAsStateWithLifecycle()
@@ -86,6 +88,20 @@ fun HomeScreen(data: SathiData, open: (Category) -> Unit, settings: () -> Unit) 
                 subtitle = if (data.medicines.isEmpty()) L.t("ওষুধ খাওয়ার সময় মনে করিয়ে দেবে", "Reminds you when to take medicine")
                 else L.t("আজ বাকি ${L.digits(due.toString())} বার", "$due left today"),
                 onClick = { open(Category.MEDICINE) },
+            )
+            val (get, give) = com.bdcoder.sathi.data.Money.duesSplit(hisab)
+            CategoryCard(
+                icon = Icons.Filled.AccountBalanceWallet, color = C.blue,
+                title = L.t("হিসাব", "Accounts"),
+                subtitle = when {
+                    hisab.ledgers.isEmpty() -> L.t("ঠিকাদার, হাজিরা, আয়-ব্যয়, দেনা-পাওনা, বাজার, সঞ্চয়", "Contractors, wages, income, dues, shopping, savings")
+                    get > 0 || give > 0 -> listOfNotNull(
+                        L.t("পাবেন ", "To get ").takeIf { get > 0 }?.plus(com.bdcoder.sathi.data.Money.taka(get, L.bn)),
+                        L.t("দেবেন ", "To give ").takeIf { give > 0 }?.plus(com.bdcoder.sathi.data.Money.taka(give, L.bn)),
+                    ).joinToString(" · ")
+                    else -> L.t("${L.digits(hisab.ledgers.size.toString())}টা খাতা", "${hisab.ledgers.size} ledgers")
+                },
+                onClick = { open(Category.HISAB) },
             )
             CategoryCard(
                 icon = Icons.Filled.MoreHoriz, color = C.cardHigh,

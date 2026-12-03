@@ -2,6 +2,8 @@ package com.bdcoder.sathi.ui
 
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.role
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -10,6 +12,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -139,6 +143,37 @@ fun SmallButton(text: String, color: Color, onClick: () -> Unit) {
     TextButton(onClick = onClick, colors = ButtonDefaults.textButtonColors(containerColor = color, contentColor = Color.White),
         shape = RoundedCornerShape(12.dp)) {
         Text(text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+/**
+ * Tabs as equal tiles, each with a big picture over its name, so they are clear even
+ * for someone who cannot read well. [columns] tiles per row; more rows when needed.
+ */
+@Composable
+fun Tabs(labels: List<String>, icons: List<androidx.compose.ui.graphics.vector.ImageVector>, selected: Int,
+         color: Color = C.green, columns: Int = labels.size, select: (Int) -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        labels.indices.chunked(columns).forEach { row ->
+            Row(Modifier.fillMaxWidth().height(androidx.compose.foundation.layout.IntrinsicSize.Min),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                row.forEach { i ->
+                    val on = i == selected
+                    Column(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(14.dp))
+                        .background(if (on) color else C.card)
+                        .clickable { select(i) }
+                        .semantics(mergeDescendants = true) { this.selected = on; role = androidx.compose.ui.semantics.Role.Tab }
+                        .padding(horizontal = 4.dp, vertical = 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                        Icon(icons[i], contentDescription = null, tint = if (on) Color.White else color, modifier = Modifier.size(30.dp))
+                        Text(labels[i], color = if (on) Color.White else C.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center, lineHeight = 17.sp, maxLines = 2)
+                    }
+                }
+                // keep the last row's tiles the same size as the others
+                repeat(columns - row.size) { Box(Modifier.weight(1f)) }
+            }
+        }
     }
 }
 

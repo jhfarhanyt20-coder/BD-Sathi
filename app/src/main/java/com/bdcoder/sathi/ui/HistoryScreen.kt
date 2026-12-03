@@ -29,10 +29,18 @@ import java.util.Locale
 /** The last 7 days: what was taken, skipped or missed. */
 @Composable
 fun HistoryScreen(data: SathiData, profileId: Long, back: () -> Unit) {
-    val now = LocalDateTime.now()
     val person = data.profile(profileId)?.name ?: ""
     Column(Modifier.fillMaxSize().background(C.bg)) {
         TopBar(L.t("গত ৭ দিন", "Last 7 days") + if (person.isNotBlank()) " · $person" else "", onBack = back)
+        HistoryBody(data, profileId)
+    }
+}
+
+/** The history list itself, also shown as the "ইতিহাস" tab of the medicine page. */
+@Composable
+fun HistoryBody(data: SathiData, profileId: Long) {
+    val now = LocalDateTime.now()
+    run {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             val context = androidx.compose.ui.platform.LocalContext.current

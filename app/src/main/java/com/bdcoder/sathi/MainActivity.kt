@@ -47,6 +47,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         Store.init(this)
         Store.afterUnlock(this)
+        com.bdcoder.sathi.data.HisabStore.init(this)
         // (the first-run guide asks for notifications itself)
         if (savedInstanceState == null && Store.current.setupDone && !Notifier.allowed(this)) requestNotifications()
 
@@ -57,6 +58,11 @@ class MainActivity : ComponentActivity() {
                 var screen by rememberSaveable { mutableStateOf("home") }
                 var editId by rememberSaveable { mutableLongStateOf(-1L) }
                 var profile by rememberSaveable { mutableLongStateOf(-1L) }
+                // which tab of the medicine part and of the accounts part, and the open ledger
+                var medTab by rememberSaveable { mutableIntStateOf(0) }
+                var hisabTab by rememberSaveable { mutableIntStateOf(0) }
+                var ledgerId by rememberSaveable { mutableLongStateOf(-1L) }
+                val hisab by com.bdcoder.sathi.data.HisabStore.data.collectAsStateWithLifecycle()
                 val profileId = data.profiles.firstOrNull { it.id == profile }?.id ?: data.profiles.firstOrNull()?.id ?: -1L
                 resumed // read so the screen recomposes after returning from Android settings
                 val view = androidx.compose.ui.platform.LocalView.current
@@ -84,7 +90,7 @@ class MainActivity : ComponentActivity() {
                 }
 
                 BackHandler(enabled = screen != "home") {
-                    screen = when (screen) { "edit", "history", "report" -> "medicine"; "pin" -> "settings"; else -> "home" }
+                    screen = when (screen) { "edit", "history", "report" -> "medicine"; "pin" -> "settings"; "ledger" -> "hisab"; else -> "home" }
                 }
                 when (screen) {
                     "medicine" -> MedicineScreen(data, profileId,
@@ -92,13 +98,16 @@ class MainActivity : ComponentActivity() {
                         back = { screen = "home" },
                         add = { editId = -1L; screen = "edit" },
                         edit = { editId = it; screen = "edit" },
-                        history = { screen = "history" })
+                        tab = medTab, selectTab = { medTab = it })
+                    "hisab" -> com.bdcoder.sathi.ui.HisabScreen(hisab, hisabTab, selectTab = { hisabTab = it },
+                        back = { screen = "home" }, open = { ledgerId = it; screen = "ledger" })
+                    "ledger" -> com.bdcoder.sathi.ui.LedgerScreen(hisab, ledgerId) { screen = "hisab" }
                     "edit" -> EditMedicineScreen(data, editId.takeIf { it >= 0 }, profileId) { screen = "medicine" }
                     "history" -> HistoryScreen(data, profileId) { screen = "medicine" }
                     "settings" -> SettingsScreen(data, back = { screen = "home" }, askNotifications = ::requestNotifications, refresh = resumed,
                         setPin = { screen = "pin" })
                     "pin" -> PinSetup { screen = "settings" }
-                    else -> HomeScreen(data, open = { if (it == Category.MEDICINE) screen = "medicine" }, settings = { screen = "settings" })
+                    else -> HomeScreen(data, open = { screen = if (it == Category.HISAB) "hisab" else "medicine" }, settings = { screen = "settings" }, hisab = hisab)
                 }
             }
         }
