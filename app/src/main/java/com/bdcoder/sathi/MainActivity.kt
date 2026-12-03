@@ -101,7 +101,7 @@ class MainActivity : ComponentActivity() {
                     return@SathiTheme
                 }
                 if (!data.setupDone) {
-                    com.bdcoder.sathi.ui.SetupScreen { screen = "home" }
+                    com.bdcoder.sathi.ui.SetupScreen(askNotifications = ::requestNotifications, refresh = resumed) { screen = "home" }
                     return@SathiTheme
                 }
 

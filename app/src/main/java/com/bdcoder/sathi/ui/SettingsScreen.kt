@@ -239,8 +239,16 @@ fun SettingsScreen(data: SathiData, back: () -> Unit, askNotifications: () -> Un
             }
 
             Card(Modifier.fillMaxWidth()) {
-                Text(L.t("ব্যাকআপ", "Backup"), color = C.text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-                Text(L.t("ফোন বদলালে বা হারালে যেন সব ওষুধ, ছবি আর ইতিহাস ফেরত পান: একটা ব্যাকআপ ফাইল বানিয়ে Drive বা WhatsApp-এ রেখে দিন।",
+                Text(L.t("Google Drive-এ নিজে থেকে ব্যাকআপ", "Automatic backup to Google Drive"), color = C.text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                Text(L.t("ফোনের Google ব্যাকআপ চালু থাকলে সব ওষুধ আর হিসাব নিজে থেকে আপনার Google Drive-এ থাকে (দিনে একবার, Wi-Fi থাকলে)। নতুন ফোনে একই Google অ্যাকাউন্টে ঢুকে BD সাথী বসালে সব ফিরে আসে।",
+                    "With the phone's Google backup on, all medicines and accounts go to your own Google Drive (once a day, on Wi-Fi). Install BD Sathi on a new phone with the same Google account and everything comes back."),
+                    color = C.muted, fontSize = 15.sp)
+                SmallButton(L.t("Google ব্যাকআপ চালু করুন", "Turn on Google backup"), C.green) { openGoogleBackup(context) }
+            }
+
+            Card(Modifier.fillMaxWidth()) {
+                Text(L.t("ব্যাকআপ ফাইল", "Backup file"), color = C.text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                Text(L.t("নিজের হাতে রাখতে: সব ওষুধ, হিসাব, ছবি আর ইতিহাস একটা ব্যাকআপ ফাইলে বানিয়ে Drive বা WhatsApp-এ রেখে দিন।",
                     "So nothing is lost when you change or lose the phone: save a backup file and keep it on Drive or WhatsApp."),
                     color = C.muted, fontSize = 15.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

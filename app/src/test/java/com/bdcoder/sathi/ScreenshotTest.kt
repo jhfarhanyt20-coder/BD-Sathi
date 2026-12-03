@@ -153,7 +153,7 @@ class ScreenshotTest {
 
     @Test fun previews() {
         if (System.getenv("SATHI_PREVIEW") != "1") return
-        preview("first-start") { com.bdcoder.sathi.ui.SetupScreen {} }
+        preview("first-start") { com.bdcoder.sathi.ui.SetupScreen({}, 0) {} }
         preview("home") { HomeScreen(Store.current, {}, {}) }
         for (t in 0..4) preview("med-$t") { MedicineScreen(Store.current, 2, {}, {}, {}, {}, t) }
         preview("hisab") { com.bdcoder.sathi.ui.HisabScreen({}, {}) }
@@ -171,7 +171,7 @@ class ScreenshotTest {
     @Test fun lightPreviews() {
         if (System.getenv("SATHI_PREVIEW") != "1") return
         Store.update { it.copy(lightTheme = true) }
-        preview("L-first-start") { com.bdcoder.sathi.ui.SetupScreen {} }
+        preview("L-first-start") { com.bdcoder.sathi.ui.SetupScreen({}, 0) {} }
         preview("L-home") { HomeScreen(Store.current, {}, {}) }
         for (t in 0..4) preview("L-med-$t") { MedicineScreen(Store.current, 2, {}, {}, {}, {}, t) }
         preview("L-hisab") { com.bdcoder.sathi.ui.HisabScreen({}, {}) }
