@@ -79,12 +79,61 @@ data class Size(
     }
 }
 
-data class KajData(val jobs: List<Job> = emptyList(), val sizes: List<Size> = emptyList(), val nextId: Long = 1) {
+/** A mason (মিস্ত্রি): name, number and the wage for one day (হাজিরা, in taka). */
+data class Mistri(
+    val id: Long,
+    val name: String,
+    val phone: String = "",
+    /** taka for one day of work */
+    val rate: Long,
+    val createdAt: Long = 0,
+    /** the day the account was closed; null = still working */
+    val closedOn: java.time.LocalDate? = null,
+) {
+    fun toJson(): JSONObject = JSONObject().put("id", id).put("name", name).put("phone", phone).put("rate", rate)
+        .put("createdAt", createdAt).put("closedOn", closedOn?.toString() ?: JSONObject.NULL)
+
+    companion object {
+        fun from(o: JSONObject) = Mistri(o.getLong("id"), o.optString("name"), o.optString("phone"),
+            o.getLong("rate").also { require(it > 0) }, o.optLong("createdAt"),
+            if (o.isNull("closedOn")) null else runCatching { java.time.LocalDate.parse(o.optString("closedOn")) }.getOrNull())
+    }
+}
+
+/** One day of a mason: present (P) or absent (A), and the taka given that day. */
+data class MistriDay(
+    val id: Long,
+    val mistriId: Long,
+    val date: java.time.LocalDate,
+    val present: Boolean,
+    /** taka given that day (0 = none) */
+    val given: Long = 0,
+) {
+    fun toJson(): JSONObject = JSONObject().put("id", id).put("m", mistriId).put("d", date.toString())
+        .put("p", present).put("g", given)
+
+    companion object {
+        fun from(o: JSONObject) = MistriDay(o.getLong("id"), o.getLong("m"), java.time.LocalDate.parse(o.getString("d")),
+            o.getBoolean("p"), o.optLong("g").also { require(it >= 0) })
+    }
+}
+
+data class KajData(
+    val jobs: List<Job> = emptyList(),
+    val sizes: List<Size> = emptyList(),
+    val nextId: Long = 1,
+    val mistris: List<Mistri> = emptyList(),
+    val days: List<MistriDay> = emptyList(),
+) {
     fun job(id: Long) = jobs.firstOrNull { it.id == id }
     fun sizesOf(jobId: Long, part: String) = sizes.filter { it.jobId == jobId && it.part == part }
+    fun mistri(id: Long) = mistris.firstOrNull { it.id == id }
+    /** a mason's days, oldest first */
+    fun daysOf(mistriId: Long) = days.filter { it.mistriId == mistriId }.sortedBy { it.date }
 
     fun toJson(): JSONObject = JSONObject().put("version", 1)
         .put("jobs", JSONArray(jobs.map { it.toJson() })).put("sizes", JSONArray(sizes.map { it.toJson() })).put("nextId", nextId)
+        .put("mistris", JSONArray(mistris.map { it.toJson() })).put("days", JSONArray(days.map { it.toJson() }))
 
     companion object {
         fun from(o: JSONObject): KajData {
@@ -95,9 +144,54 @@ data class KajData(val jobs: List<Job> = emptyList(), val sizes: List<Size> = em
             val jobs = list("jobs", Job::from)
             val ids = jobs.map { it.id }.toSet()
             val sizes = list("sizes", Size::from).filter { it.jobId in ids }
-            val max = (jobs.map { it.id } + sizes.map { it.id }).maxOrNull() ?: 0
-            return KajData(jobs, sizes, maxOf(o.optLong("nextId", 1), max + 1))
+            val mistris = list("mistris", Mistri::from)
+            val mids = mistris.map { it.id }.toSet()
+            // one row per mason and day
+            val days = list("days", MistriDay::from).filter { it.mistriId in mids }.distinctBy { it.mistriId to it.date }
+            val max = (jobs.map { it.id } + sizes.map { it.id } + mistris.map { it.id } + days.map { it.id }).maxOrNull() ?: 0
+            return KajData(jobs, sizes, maxOf(o.optLong("nextId", 1), max + 1), mistris, days)
         }
+    }
+}
+
+/** A mason's account: every day with the wage, the taka given and what is still owed after it. */
+object Hazira {
+    data class Row(val day: MistriDay, val wage: Long, val owedAfter: Long)
+    data class Sum(val present: Int, val absent: Int, val wages: Long, val given: Long) {
+        /** still to pay the mason; below 0 = paid more than earned */
+        val owed: Long get() = wages - given
+    }
+
+    /** rows oldest first, the owed amount running on */
+    fun rows(m: Mistri, days: List<MistriDay>): List<Row> {
+        var owed = 0L
+        return days.sortedBy { it.date }.map { d ->
+            val wage = if (d.present) m.rate else 0L
+            owed += wage - d.given
+            Row(d, wage, owed)
+        }
+    }
+
+    fun sum(m: Mistri, days: List<MistriDay>) = Sum(days.count { it.present }, days.count { !it.present },
+        days.count { it.present } * m.rate, days.sumOf { it.given })
+
+    private const val BN = "০১২৩৪৫৬৭৮৯"
+
+    /** whole taka as typed: "850", "৮৫০", "1,000"; empty = 0; null when not a number */
+    fun taka(text: String): Long? {
+        val t = text.map { c -> BN.indexOf(c).let { i -> if (i >= 0) '0' + i else c } }.joinToString("")
+            .replace(",", "").replace("৳", "").replace("টাকা", "").trim()
+        if (t.isEmpty()) return 0
+        return t.toLongOrNull()?.takeIf { it in 0..99_999_999 }
+    }
+
+    /** 125000 -> "১,২৫,০০০" (Bangla lakh grouping) */
+    fun format(taka: Long, bangla: Boolean): String {
+        val neg = taka < 0
+        val whole = kotlin.math.abs(taka).toString()
+        val grouped = if (whole.length <= 3) whole else whole.dropLast(3).reversed().chunked(2).joinToString(",").reversed() + "," + whole.takeLast(3)
+        val text = (if (neg) "-" else "") + grouped
+        return if (bangla) text.map { c -> if (c in '0'..'9') BN[c - '0'] else c }.joinToString("") else text
     }
 }
 
@@ -284,6 +378,29 @@ object KajStore {
         if (s.id > 0 && d.sizes.any { it.id == s.id }) d.copy(sizes = d.sizes.map { if (it.id == s.id) s else it })
         else d.copy(sizes = d.sizes + s.copy(id = d.nextId), nextId = d.nextId + 1)
     }
+
+    /** a new mason (id 0) or a changed one; returns its id */
+    fun saveMistri(m: Mistri): Long {
+        var id = m.id
+        update { d ->
+            if (id > 0 && d.mistris.any { it.id == id }) d.copy(mistris = d.mistris.map { if (it.id == id) m else it })
+            else { id = d.nextId; d.copy(mistris = d.mistris + m.copy(id = id, createdAt = System.currentTimeMillis()), nextId = id + 1) }
+        }
+        return id
+    }
+
+    fun deleteMistri(id: Long) = update { d -> d.copy(mistris = d.mistris.filterNot { it.id == id }, days = d.days.filterNot { it.mistriId == id }) }
+
+    fun closeMistri(id: Long, day: java.time.LocalDate?) = update { d -> d.copy(mistris = d.mistris.map { if (it.id == id) it.copy(closedOn = day) else it }) }
+
+    /** writes one day of a mason; the same date written again replaces it */
+    fun saveDay(day: MistriDay) = update { d ->
+        val rest = d.days.filterNot { it.id == day.id || (it.mistriId == day.mistriId && it.date == day.date) }
+        val id = if (day.id > 0) day.id else d.nextId
+        d.copy(days = rest + day.copy(id = id), nextId = if (day.id > 0) d.nextId else d.nextId + 1)
+    }
+
+    fun deleteDay(id: Long) = update { d -> d.copy(days = d.days.filterNot { it.id == id }) }
 
     fun deleteSize(id: Long) = update { d -> d.copy(sizes = d.sizes.filterNot { it.id == id }) }
 }

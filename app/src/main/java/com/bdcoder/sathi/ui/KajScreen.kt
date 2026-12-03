@@ -26,7 +26,8 @@ import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.HomeWork
 import androidx.compose.material.icons.filled.Looks3
-import androidx.compose.material.icons.filled.LooksTwo
+import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.TableView
 import androidx.compose.material.icons.filled.Roofing
 import androidx.compose.material.icons.filled.Straighten
 import androidx.compose.material.icons.filled.Wallpaper
@@ -90,13 +91,15 @@ fun jobLines(j: Job, bn: Boolean = L.bn): List<String> = listOf(
 
 /** The contractor page: three tabs; the first is the work book (কাজের হিসাব). */
 @Composable
-fun ContractorScreen(data: KajData, tab: Int, selectTab: (Int) -> Unit, back: () -> Unit, openJob: (Long) -> Unit) {
+fun ContractorScreen(data: KajData, tab: Int, selectTab: (Int) -> Unit, back: () -> Unit, openJob: (Long) -> Unit,
+                     openMistri: (Long) -> Unit = {}) {
     var adding by remember { mutableStateOf(false) }
+    var addingMistri by remember { mutableStateOf(false) }
     androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().background(C.bg)) {
         Column(Modifier.fillMaxSize()) {
             TopBar(L.t("ঠিকাদার", "Contractor"), onBack = back)
-            Tabs(listOf(L.t("কাজের হিসাব", "Work"), L.t("ট্যাব ২", "Tab 2"), L.t("ট্যাব ৩", "Tab 3")),
-                listOf(Icons.Filled.HomeWork, Icons.Filled.LooksTwo, Icons.Filled.Looks3), tab.coerceIn(0, 2), C.blue,
+            Tabs(listOf(L.t("কাজের হিসাব", "Work"), L.t("মিস্ত্রির হিসাব", "Masons"), L.t("ট্যাব ৩", "Tab 3")),
+                listOf(Icons.Filled.HomeWork, Icons.Filled.Groups, Icons.Filled.Looks3), tab.coerceIn(0, 2), C.blue,
                 columns = 3, select = selectTab)
             if (tab == 0) {
                 LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -114,6 +117,7 @@ fun ContractorScreen(data: KajData, tab: Int, selectTab: (Int) -> Unit, back: ()
                     item { Spacer(Modifier.height(80.dp)) }
                 }
             }
+            if (tab == 1) MistriList(data, openMistri)
         }
         if (tab == 0) ExtendedFloatingActionButton(
             onClick = { adding = true }, containerColor = C.blue, contentColor = Color.White,
@@ -121,8 +125,15 @@ fun ContractorScreen(data: KajData, tab: Int, selectTab: (Int) -> Unit, back: ()
             text = { Text(L.t("নতুন কাজ", "New work"), fontSize = 18.sp) },
             modifier = Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(20.dp),
         )
+        if (tab == 1) ExtendedFloatingActionButton(
+            onClick = { addingMistri = true }, containerColor = C.blue, contentColor = Color.White,
+            icon = { Icon(Icons.Filled.Add, contentDescription = null) },
+            text = { Text(L.t("নতুন মিস্ত্রি", "New mason"), fontSize = 18.sp) },
+            modifier = Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(20.dp),
+        )
     }
     if (adding) JobDialog(Job(0), close = { adding = false }) { openJob(it) }
+    if (addingMistri) MistriDialog(null, close = { addingMistri = false }) { openMistri(it) }
 }
 
 /** Write or change where the work is and whose it is. */
@@ -216,6 +227,9 @@ fun KajJobScreen(data: KajData, jobId: Long, back: () -> Unit) {
         TopBar(L.t("কাজের হিসাব", "Work"), onBack = back) {
             if (job.ownerPhone.isNotBlank()) IconButton(onClick = { dial(context, job.ownerPhone) }) {
                 Icon(Icons.Filled.Call, contentDescription = L.t("মালিককে কল করুন", "Call the owner"), tint = C.green)
+            }
+            IconButton(onClick = { shareExcel(context, job.area.ifBlank { "kaj" }, com.bdcoder.sathi.data.Excel.job(data, job, L.bn)) }) {
+                Icon(Icons.Filled.TableView, contentDescription = L.t("Excel বের করুন", "Make Excel"), tint = C.green)
             }
             IconButton(onClick = { editJob = true }) { Icon(Icons.Filled.Edit, contentDescription = L.t("ঠিকানা বদলান", "Edit details"), tint = C.muted) }
         }

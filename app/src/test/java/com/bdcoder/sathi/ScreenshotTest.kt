@@ -138,7 +138,11 @@ class ScreenshotTest {
                     com.bdcoder.sathi.data.Size(3, 1, "সিলিং", "মাস্টার বেড", com.bdcoder.sathi.data.SizeKind.AREA, 122.0, 101.0),
                     com.bdcoder.sathi.data.Size(4, 1, "সিলিং", "ড্রয়িং", com.bdcoder.sathi.data.SizeKind.AREA, 150.0, 132.0),
                     com.bdcoder.sathi.data.Size(5, 1, "সিলিং", "বারান্দা কার্নিশ", com.bdcoder.sathi.data.SizeKind.RUNNING, 384.0)),
-                nextId = 10)
+                nextId = 20,
+                mistris = listOf(com.bdcoder.sathi.data.Mistri(11, "করিম মিস্ত্রি", "01800111222", rate = 800, createdAt = 2),
+                    com.bdcoder.sathi.data.Mistri(12, "জসিম", rate = 600, createdAt = 1, closedOn = java.time.LocalDate.now().minusDays(1))),
+                days = (0..3).map { b -> com.bdcoder.sathi.data.MistriDay(13L + b, 11, java.time.LocalDate.now().minusDays(b.toLong()), b != 2,
+                    if (b == 1) 500 else if (b == 2) 200 else 0) })
         }
     }
 
@@ -152,6 +156,8 @@ class ScreenshotTest {
         val k = com.bdcoder.sathi.data.KajStore.current
         preview("contractor") { com.bdcoder.sathi.ui.ContractorScreen(k, 0, {}, {}, {}) }
         preview("job") { com.bdcoder.sathi.ui.KajJobScreen(k, 1) {} }
+        preview("masons") { com.bdcoder.sathi.ui.ContractorScreen(k, 1, {}, {}, {}) }
+        preview("mason") { com.bdcoder.sathi.ui.MistriScreen(k, 11) {} }
     }
 
     /** Every screen in the light theme (SATHI_PREVIEW=1), to catch dark-only colours early. */
@@ -166,6 +172,8 @@ class ScreenshotTest {
         val k = com.bdcoder.sathi.data.KajStore.current
         preview("L-contractor") { com.bdcoder.sathi.ui.ContractorScreen(k, 0, {}, {}, {}) }
         preview("L-job") { com.bdcoder.sathi.ui.KajJobScreen(k, 1) {} }
+        preview("L-masons") { com.bdcoder.sathi.ui.ContractorScreen(k, 1, {}, {}, {}) }
+        preview("L-mason") { com.bdcoder.sathi.ui.MistriScreen(k, 11) {} }
         // (the medicine form and dialogs are checked in the emulator: this test setup cannot open them)
         preview("L-history") { HistoryScreen(Store.current, 2) {} }
         preview("L-settings") { SettingsScreen(Store.current, {}, {}, 0) }

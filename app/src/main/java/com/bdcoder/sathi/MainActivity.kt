@@ -63,6 +63,7 @@ class MainActivity : ComponentActivity() {
                 // the contractor page's tab and the open job
                 var contractorTab by rememberSaveable { mutableIntStateOf(0) }
                 var jobId by rememberSaveable { mutableLongStateOf(-1L) }
+                var mistriId by rememberSaveable { mutableLongStateOf(-1L) }
                 val kaj by com.bdcoder.sathi.data.KajStore.data.collectAsStateWithLifecycle()
                 val profileId = data.profiles.firstOrNull { it.id == profile }?.id ?: data.profiles.firstOrNull()?.id ?: -1L
                 resumed // read so the screen recomposes after returning from Android settings
@@ -92,7 +93,7 @@ class MainActivity : ComponentActivity() {
 
                 BackHandler(enabled = screen != "home") {
                     // inside the accounts: a book goes back to the accounts menu first
-                    screen = when (screen) { "edit", "history", "report" -> "medicine"; "pin" -> "settings"; "contractor" -> "hisab"; "job" -> "contractor"; else -> "home" }
+                    screen = when (screen) { "edit", "history", "report" -> "medicine"; "pin" -> "settings"; "contractor" -> "hisab"; "job", "mistri" -> "contractor"; else -> "home" }
                 }
                 when (screen) {
                     "medicine" -> MedicineScreen(data, profileId,
@@ -103,7 +104,9 @@ class MainActivity : ComponentActivity() {
                         tab = medTab, selectTab = { medTab = it })
                     "hisab" -> com.bdcoder.sathi.ui.HisabScreen(back = { screen = "home" }, contractor = { screen = "contractor" })
                     "contractor" -> com.bdcoder.sathi.ui.ContractorScreen(kaj, contractorTab, selectTab = { contractorTab = it },
-                        back = { screen = "hisab" }, openJob = { jobId = it; screen = "job" })
+                        back = { screen = "hisab" }, openJob = { jobId = it; screen = "job" },
+                        openMistri = { mistriId = it; screen = "mistri" })
+                    "mistri" -> com.bdcoder.sathi.ui.MistriScreen(kaj, mistriId) { screen = "contractor" }
                     "job" -> com.bdcoder.sathi.ui.KajJobScreen(kaj, jobId) { screen = "contractor" }
                     "edit" -> EditMedicineScreen(data, editId.takeIf { it >= 0 }, profileId) { screen = "medicine" }
                     "history" -> HistoryScreen(data, profileId) { screen = "medicine" }
