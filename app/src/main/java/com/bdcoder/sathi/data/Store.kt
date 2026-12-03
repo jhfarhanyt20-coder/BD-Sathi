@@ -19,7 +19,7 @@ data class SathiData(
     val nextId: Long = 1,
     /** text-to-speech speed: 0.6 (slow) .. 1.2 */
     val speechRate: Float = 0.85f,
-    /** the first-run guide was finished or skipped */
+    /** the language was chosen on the first start */
     val setupDone: Boolean = false,
     /** light colours instead of the dark default */
     val lightTheme: Boolean = false,

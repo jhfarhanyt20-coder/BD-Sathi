@@ -184,6 +184,12 @@ fun Tabs(labels: List<String>, icons: List<androidx.compose.ui.graphics.vector.I
  */
 @Composable
 fun dialogMax(): androidx.compose.ui.unit.Dp {
+    // a dialog's window only slides up for the keyboard; make it shrink instead, so the size below follows
+    val dialogWindow = (androidx.compose.ui.platform.LocalView.current.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
+    androidx.compose.runtime.SideEffect {
+        @Suppress("DEPRECATION")
+        dialogWindow?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+    }
     val density = androidx.compose.ui.platform.LocalDensity.current
     val screen = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp
     val ime = with(density) { androidx.compose.foundation.layout.WindowInsets.ime.getBottom(this).toDp() }

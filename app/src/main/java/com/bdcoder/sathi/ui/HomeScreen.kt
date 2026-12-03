@@ -46,8 +46,7 @@ import java.time.LocalDateTime
 enum class Category { MEDICINE, HISAB }
 
 @Composable
-fun HomeScreen(data: SathiData, open: (Category) -> Unit, settings: () -> Unit,
-               hisab: com.bdcoder.sathi.data.HisabData = com.bdcoder.sathi.data.HisabData()) {
+fun HomeScreen(data: SathiData, open: (Category) -> Unit, settings: () -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val update by com.bdcoder.sathi.update.Updater.state.collectAsStateWithLifecycle()
@@ -88,18 +87,10 @@ fun HomeScreen(data: SathiData, open: (Category) -> Unit, settings: () -> Unit,
                 else L.t("আজ বাকি ${L.digits(due.toString())} বার", "$due left today"),
                 onClick = { open(Category.MEDICINE) },
             )
-            val (get, give) = com.bdcoder.sathi.data.Money.duesSplit(hisab)
             CategoryCard(
                 icon = Icons.Filled.AccountBalanceWallet, color = C.blue,
                 title = L.t("হিসাব", "Accounts"),
-                subtitle = when {
-                    hisab.ledgers.isEmpty() -> L.t("ঠিকাদার, হাজিরা, আয়-ব্যয়, দেনা-পাওনা, বাজার, সঞ্চয়", "Contractors, wages, income, dues, shopping, savings")
-                    get > 0 || give > 0 -> listOfNotNull(
-                        L.t("পাবেন ", "To get ").takeIf { get > 0 }?.plus(com.bdcoder.sathi.data.Money.taka(get, L.bn)),
-                        L.t("দেবেন ", "To give ").takeIf { give > 0 }?.plus(com.bdcoder.sathi.data.Money.taka(give, L.bn)),
-                    ).joinToString(" · ")
-                    else -> L.t("${L.digits(hisab.ledgers.size.toString())}টা খাতা", "${hisab.ledgers.size} ledgers")
-                },
+                subtitle = L.t("ঠিকাদার", "Contractor"),
                 onClick = { open(Category.HISAB) },
             )
             Spacer(Modifier.height(24.dp))

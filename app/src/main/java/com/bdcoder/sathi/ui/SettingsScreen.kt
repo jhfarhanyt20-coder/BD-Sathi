@@ -287,10 +287,6 @@ fun SettingsScreen(data: SathiData, back: () -> Unit, askNotifications: () -> Un
                 }
             }
 
-            SmallButton(L.t("শুরুর গাইড আবার দেখুন", "Show the setup guide again"), C.cardHigh) {
-                Store.update { it.copy(setupDone = false) }
-            }
-
             Card(Modifier.fillMaxWidth()) {
                 Text("BD সাথী " + L.digits(BuildConfig.VERSION_NAME), color = C.text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
                 Text(L.t("আপনার সব তথ্য শুধু এই ফোনেই থাকে, কোথাও পাঠানো হয় না।",

@@ -128,55 +128,13 @@ class ScreenshotTest {
         File(dir, "$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 60, it) }
     }
 
-    private fun hisabSample(): com.bdcoder.sathi.data.HisabData {
-        val d = LocalDate.now()
-        fun e(id: Long, l: Long, taka: Long, k: com.bdcoder.sathi.data.Kind, back: Long, note: String = "") =
-            com.bdcoder.sathi.data.Entry(id, l, d.minusDays(back), taka * 100, k, note, id)
-        return com.bdcoder.sathi.data.HisabData(
-            ledgers = listOf(
-                com.bdcoder.sathi.data.Ledger(1, com.bdcoder.sathi.data.Book.CONTRACTOR, "রহিম মিস্ত্রি", "বাড়ির ছাদ ঢালাই · ০১৭১১-০০০০০০"),
-                com.bdcoder.sathi.data.Ledger(2, com.bdcoder.sathi.data.Book.CONTRACTOR, "রং-এর কাজ"),
-                com.bdcoder.sathi.data.Ledger(3, com.bdcoder.sathi.data.Book.DUES, "করিম ভাই"),
-                com.bdcoder.sathi.data.Ledger(4, com.bdcoder.sathi.data.Book.SHOPPING, "মাসের বাজার", limit = 1500000),
-                com.bdcoder.sathi.data.Ledger(5, com.bdcoder.sathi.data.Book.PERSONAL, "সংসার"),
-                com.bdcoder.sathi.data.Ledger(6, com.bdcoder.sathi.data.Book.SAVINGS, "গ্রামের সমিতি", limit = 5000000),
-                com.bdcoder.sathi.data.Ledger(7, com.bdcoder.sathi.data.Book.HAJIRA, "করিম মিস্ত্রি", "রাজমিস্ত্রি", rate = 80000, phone = "01711000000", parentId = 1),
-                com.bdcoder.sathi.data.Ledger(8, com.bdcoder.sathi.data.Book.HAJIRA, "জসিম (জোগালি)", rate = 50000, closedOn = d.minusDays(1)),
-            ),
-            entries = listOf(e(10, 1, 85000, com.bdcoder.sathi.data.Kind.BILL, 20, "ঢালাই চুক্তি"), e(11, 1, 30000, com.bdcoder.sathi.data.Kind.OUT, 18, "অগ্রিম"), e(12, 1, 25000, com.bdcoder.sathi.data.Kind.OUT, 3, "বিকাশে"),
-                e(13, 2, 12000, com.bdcoder.sathi.data.Kind.BILL, 5), e(14, 2, 12000, com.bdcoder.sathi.data.Kind.OUT, 1), e(15, 3, 5000, com.bdcoder.sathi.data.Kind.OUT, 10, "ধার"), e(16, 3, 2000, com.bdcoder.sathi.data.Kind.IN, 2),
-                e(17, 4, 2350, com.bdcoder.sathi.data.Kind.OUT, 1, "চাল, ডাল"), e(18, 4, 640, com.bdcoder.sathi.data.Kind.OUT, 0, "সবজি"), e(19, 5, 30000, com.bdcoder.sathi.data.Kind.IN, 2, "বেতন"), e(20, 5, 4200, com.bdcoder.sathi.data.Kind.OUT, 1, "বিদ্যুৎ বিল"),
-                e(21, 6, 500, com.bdcoder.sathi.data.Kind.IN, 30), e(22, 6, 500, com.bdcoder.sathi.data.Kind.IN, 0),
-                e(23, 7, 800, com.bdcoder.sathi.data.Kind.BILL, 2).copy(days = 1.0), e(24, 7, 800, com.bdcoder.sathi.data.Kind.BILL, 1).copy(days = 1.0),
-                e(25, 7, 400, com.bdcoder.sathi.data.Kind.BILL, 0).copy(days = 0.5), e(26, 7, 500, com.bdcoder.sathi.data.Kind.OUT, 1, "নাস্তা"),
-                e(27, 8, 1000, com.bdcoder.sathi.data.Kind.BILL, 3).copy(days = 2.0), e(28, 8, 1000, com.bdcoder.sathi.data.Kind.OUT, 1),
-                e(29, 5, 700, com.bdcoder.sathi.data.Kind.IN, 0, "রিকশা ভাড়া"), e(30, 5, 250, com.bdcoder.sathi.data.Kind.OUT, 0, "দুপুরের খাবার")),
-            nextId = 40,
-            jobs = listOf(com.bdcoder.sathi.data.Job(31, 1, "৫", "১২", "মিরপুর ১০", "করিম স্যার", "01800000000")),
-            measures = listOf(com.bdcoder.sathi.data.Measure(32, 31, "দেওয়াল", 1200.0, 2500), com.bdcoder.sathi.data.Measure(33, 31, "সিলিং", 450.0, 3000),
-                com.bdcoder.sathi.data.Measure(34, 31, "গ্রিল", 85.5)))
-    }
-
     @Test fun previews() {
         if (System.getenv("SATHI_PREVIEW") != "1") return
-        com.bdcoder.sathi.data.HisabStore.update { hisabSample() }
-        val h = com.bdcoder.sathi.data.HisabStore.current
-        preview("home") { HomeScreen(Store.current, {}, {}, h) }
+        preview("first-start") { com.bdcoder.sathi.ui.SetupScreen {} }
+        preview("home") { HomeScreen(Store.current, {}, {}) }
         for (t in 0..4) preview("med-$t") { MedicineScreen(Store.current, 2, {}, {}, {}, {}, t) }
-        preview("hisab-menu") { com.bdcoder.sathi.ui.HisabScreen(h, -1, {}, {}, {}) }
-        for (t in 0..5) preview("hisab-$t") { com.bdcoder.sathi.ui.HisabScreen(h, t, {}, {}, {}) }
-        preview("ledger-1") { com.bdcoder.sathi.ui.LedgerScreen(h, 1, back = {}) }
-        preview("ledger-1-jobs") { com.bdcoder.sathi.ui.LedgerScreen(h, 1, back = {}, ctab = 1) }
-        preview("ledger-1-money") { com.bdcoder.sathi.ui.LedgerScreen(h, 1, back = {}, ctab = 2) }
-        preview("job-31") { com.bdcoder.sathi.ui.JobScreen(h, 31) {} }
-        preview("ledger-4") { com.bdcoder.sathi.ui.LedgerScreen(h, 4, back = {}) }
-        preview("ledger-7") { com.bdcoder.sathi.ui.LedgerScreen(h, 7, back = {}) }
-        preview("ledger-8") { com.bdcoder.sathi.ui.LedgerScreen(h, 8, back = {}) }
-        preview("ledger-5") { com.bdcoder.sathi.ui.LedgerScreen(h, 5, back = {}) }
-        Store.update { it.copy(bangla = false, lightTheme = true) }
-        preview("en-hisab-0") { com.bdcoder.sathi.ui.HisabScreen(h, 0, {}, {}, {}) }
-        preview("en-hisab-menu") { com.bdcoder.sathi.ui.HisabScreen(h, -1, {}, {}, {}) }
-        preview("en-med-3") { MedicineScreen(Store.current, 2, {}, {}, {}, {}, 3) }
+        preview("hisab") { com.bdcoder.sathi.ui.HisabScreen({}, {}) }
+        preview("contractor") { com.bdcoder.sathi.ui.ContractorScreen {} }
     }
 
     @Test fun settings() { if (wanted) shot("4-settings") { SettingsScreen(Store.current, {}, {}, 0) } }
