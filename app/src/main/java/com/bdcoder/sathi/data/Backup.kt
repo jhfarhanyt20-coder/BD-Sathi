@@ -15,6 +15,8 @@ import java.util.zip.ZipOutputStream
  */
 object Backup {
     private const val DATA = "sathi.json"
+    /** the contractor's work book; older backups do not have it */
+    private const val KAJ = "kaj.json"
     private const val MAX_FILE = 30L * 1024 * 1024
     private val SAFE_NAME = Regex("^[A-Za-z0-9_.-]{1,120}$")
 
@@ -28,6 +30,9 @@ object Backup {
             ZipOutputStream(raw.buffered()).use { zip ->
                 zip.putNextEntry(ZipEntry(DATA))
                 zip.write(data.toJson().toString(2).toByteArray())
+                zip.closeEntry()
+                zip.putNextEntry(ZipEntry(KAJ))
+                zip.write(KajStore.current.toJson().toString(2).toByteArray())
                 zip.closeEntry()
                 val photos = data.medicines.mapNotNull { it.photo }.toSet()
                 val voices = data.profiles.mapNotNull { it.voiceFile }.toSet()
@@ -50,10 +55,11 @@ object Backup {
     }.getOrNull()
 
     /** What a backup file holds, read without changing anything. */
-    data class Contents(val data: SathiData, val files: Map<String, ByteArray>)
+    data class Contents(val data: SathiData, val files: Map<String, ByteArray>, val kaj: KajData? = null)
 
     fun read(context: Context, source: Uri): Contents? = runCatching {
         var data: SathiData? = null
+        var kaj: KajData? = null
         val files = mutableMapOf<String, ByteArray>()
         context.contentResolver.openInputStream(source)?.use { raw ->
             ZipInputStream(raw.buffered()).use { zip ->
@@ -63,6 +69,7 @@ object Backup {
                     val bytes = readLimited(zip) ?: return null
                     when {
                         e.name == DATA -> data = SathiData.from(JSONObject(String(bytes)))
+                        e.name == KAJ -> kaj = KajData.from(JSONObject(String(bytes)))
                         // only plain file names inside photos/ and voices/ (never a path outside the app)
                         (e.name.startsWith("photos/") || e.name.startsWith("voices/")) &&
                             SAFE_NAME.matches(e.name.substringAfter('/')) -> files[e.name] = bytes
@@ -70,7 +77,7 @@ object Backup {
                 }
             }
         }
-        data?.let { Contents(it, files) }
+        data?.let { Contents(it, files, kaj) }
     }.getOrNull()
 
     private fun readLimited(zip: ZipInputStream): ByteArray? {
@@ -95,5 +102,7 @@ object Backup {
             runCatching { f.writeBytes(bytes) }
         }
         Store.update { contents.data }
+        // an old backup without the work book leaves this phone's as it is
+        contents.kaj?.let { k -> KajStore.update { k } }
     }
 }

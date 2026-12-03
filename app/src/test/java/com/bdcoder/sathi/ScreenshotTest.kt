@@ -128,13 +128,30 @@ class ScreenshotTest {
         File(dir, "$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 60, it) }
     }
 
+
+    private fun kajSample() {
+        com.bdcoder.sathi.data.KajStore.update {
+            com.bdcoder.sathi.data.KajData(
+                jobs = listOf(com.bdcoder.sathi.data.Job(1, "করিম সাহেব", "01711000000", "মিরপুর ১০", "১০", "১২", "রহমান টাওয়ার", "৭", "৪বি", createdAt = 2),
+                    com.bdcoder.sathi.data.Job(2, "জামাল সাহেব", "", "উত্তরা", "৫", "৩", createdAt = 1)),
+                sizes = listOf(
+                    com.bdcoder.sathi.data.Size(3, 1, "সিলিং", "মাস্টার বেড", com.bdcoder.sathi.data.SizeKind.AREA, 122.0, 101.0),
+                    com.bdcoder.sathi.data.Size(4, 1, "সিলিং", "ড্রয়িং", com.bdcoder.sathi.data.SizeKind.AREA, 150.0, 132.0),
+                    com.bdcoder.sathi.data.Size(5, 1, "সিলিং", "বারান্দা কার্নিশ", com.bdcoder.sathi.data.SizeKind.RUNNING, 384.0)),
+                nextId = 10)
+        }
+    }
+
     @Test fun previews() {
         if (System.getenv("SATHI_PREVIEW") != "1") return
         preview("first-start") { com.bdcoder.sathi.ui.SetupScreen {} }
         preview("home") { HomeScreen(Store.current, {}, {}) }
         for (t in 0..4) preview("med-$t") { MedicineScreen(Store.current, 2, {}, {}, {}, {}, t) }
         preview("hisab") { com.bdcoder.sathi.ui.HisabScreen({}, {}) }
-        preview("contractor") { com.bdcoder.sathi.ui.ContractorScreen {} }
+        kajSample()
+        val k = com.bdcoder.sathi.data.KajStore.current
+        preview("contractor") { com.bdcoder.sathi.ui.ContractorScreen(k, 0, {}, {}, {}) }
+        preview("job") { com.bdcoder.sathi.ui.KajJobScreen(k, 1) {} }
     }
 
     /** Every screen in the light theme (SATHI_PREVIEW=1), to catch dark-only colours early. */
@@ -145,7 +162,10 @@ class ScreenshotTest {
         preview("L-home") { HomeScreen(Store.current, {}, {}) }
         for (t in 0..4) preview("L-med-$t") { MedicineScreen(Store.current, 2, {}, {}, {}, {}, t) }
         preview("L-hisab") { com.bdcoder.sathi.ui.HisabScreen({}, {}) }
-        preview("L-contractor") { com.bdcoder.sathi.ui.ContractorScreen {} }
+        kajSample()
+        val k = com.bdcoder.sathi.data.KajStore.current
+        preview("L-contractor") { com.bdcoder.sathi.ui.ContractorScreen(k, 0, {}, {}, {}) }
+        preview("L-job") { com.bdcoder.sathi.ui.KajJobScreen(k, 1) {} }
         // (the medicine form and dialogs are checked in the emulator: this test setup cannot open them)
         preview("L-history") { HistoryScreen(Store.current, 2) {} }
         preview("L-settings") { SettingsScreen(Store.current, {}, {}, 0) }

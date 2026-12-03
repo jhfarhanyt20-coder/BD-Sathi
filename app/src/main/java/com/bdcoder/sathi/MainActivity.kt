@@ -47,6 +47,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         Store.init(this)
         Store.afterUnlock(this)
+        com.bdcoder.sathi.data.KajStore.init(this)
         // (on the very first start it is asked right after the language is chosen)
         if (savedInstanceState == null && Store.current.setupDone && !Notifier.allowed(this)) requestNotifications()
 
@@ -59,6 +60,10 @@ class MainActivity : ComponentActivity() {
                 var profile by rememberSaveable { mutableLongStateOf(-1L) }
                 // which tab of the medicine part
                 var medTab by rememberSaveable { mutableIntStateOf(0) }
+                // the contractor page's tab and the open job
+                var contractorTab by rememberSaveable { mutableIntStateOf(0) }
+                var jobId by rememberSaveable { mutableLongStateOf(-1L) }
+                val kaj by com.bdcoder.sathi.data.KajStore.data.collectAsStateWithLifecycle()
                 val profileId = data.profiles.firstOrNull { it.id == profile }?.id ?: data.profiles.firstOrNull()?.id ?: -1L
                 resumed // read so the screen recomposes after returning from Android settings
                 val view = androidx.compose.ui.platform.LocalView.current
@@ -87,7 +92,7 @@ class MainActivity : ComponentActivity() {
 
                 BackHandler(enabled = screen != "home") {
                     // inside the accounts: a book goes back to the accounts menu first
-                    screen = when (screen) { "edit", "history", "report" -> "medicine"; "pin" -> "settings"; "contractor" -> "hisab"; else -> "home" }
+                    screen = when (screen) { "edit", "history", "report" -> "medicine"; "pin" -> "settings"; "contractor" -> "hisab"; "job" -> "contractor"; else -> "home" }
                 }
                 when (screen) {
                     "medicine" -> MedicineScreen(data, profileId,
@@ -97,7 +102,9 @@ class MainActivity : ComponentActivity() {
                         edit = { editId = it; screen = "edit" },
                         tab = medTab, selectTab = { medTab = it })
                     "hisab" -> com.bdcoder.sathi.ui.HisabScreen(back = { screen = "home" }, contractor = { screen = "contractor" })
-                    "contractor" -> com.bdcoder.sathi.ui.ContractorScreen { screen = "hisab" }
+                    "contractor" -> com.bdcoder.sathi.ui.ContractorScreen(kaj, contractorTab, selectTab = { contractorTab = it },
+                        back = { screen = "hisab" }, openJob = { jobId = it; screen = "job" })
+                    "job" -> com.bdcoder.sathi.ui.KajJobScreen(kaj, jobId) { screen = "contractor" }
                     "edit" -> EditMedicineScreen(data, editId.takeIf { it >= 0 }, profileId) { screen = "medicine" }
                     "history" -> HistoryScreen(data, profileId) { screen = "medicine" }
                     "settings" -> SettingsScreen(data, back = { screen = "home" }, askNotifications = ::requestNotifications, refresh = resumed,

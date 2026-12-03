@@ -42,11 +42,3 @@ fun HisabScreen(back: () -> Unit, contractor: () -> Unit) {
         }
     }
 }
-
-/** The contractor page. Empty for now: what goes inside is decided step by step. */
-@Composable
-fun ContractorScreen(back: () -> Unit) {
-    Column(Modifier.fillMaxSize().background(C.bg)) {
-        TopBar(L.t("ঠিকাদার", "Contractor"), onBack = back)
-    }
-}
