@@ -36,6 +36,21 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CloudUpload
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.RecordVoiceOver
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -111,7 +126,43 @@ fun SettingsScreen(data: SathiData, back: () -> Unit, askNotifications: () -> Un
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
 
-            // ---- the most useful thing first: does it really ring?
+            // ---- language and voice
+            Section(Icons.Filled.RecordVoiceOver, L.t("ভাষা ও কথা", "Language and voice"))
+            Card(Modifier.fillMaxWidth()) {
+                Toggle(L.t("বাংলা ভাষা", "Bangla language"), data.bangla) { on -> Store.update { it.copy(bangla = on) } }
+                Divider()
+                Toggle(L.t("কথা বলে মনে করাবে", "Say the reminder aloud"), data.voiceOn) { on -> Store.update { it.copy(voiceOn = on) } }
+                Divider()
+                Text(L.t("কথার গতি", "Speaking speed") + ": " +
+                    if (rate < 0.75f) L.t("ধীরে", "slow") else if (rate > 1.0f) L.t("দ্রুত", "fast") else L.t("মাঝারি", "normal"),
+                    color = C.muted, fontSize = 15.sp)
+                Slider(value = rate, onValueChange = { rate = it }, valueRange = 0.6f..1.2f,
+                    onValueChangeFinished = { Store.update { it.copy(speechRate = rate) } },
+                    colors = SliderDefaults.colors(thumbColor = C.green, activeTrackColor = C.green, inactiveTrackColor = C.line,
+                        activeTickColor = C.green, inactiveTickColor = C.muted))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SmallButton(if (testing) L.t("বলছে...", "Speaking...") else L.t("ভয়েস শুনে দেখুন", "Test the voice"), C.green) {
+                        testing = true
+                        // only the phone's voice, no family name (real reminders call the person by their own name)
+                        val text = L.speech("", L.t("প্রেশারের ওষুধ", "blood pressure medicine"),
+                            L.t("১টা", "1 tablet"), Food.AFTER, data.bangla)
+                        Voice.say(context, text, data.bangla, rate) { testing = false }
+                    }
+                    SmallButton(L.t("ফোনের ভয়েস সেটিংস", "Phone voice settings"), C.cardHigh) {
+                        openFirst(context, listOf(Intent("com.android.settings.TTS_SETTINGS"), Intent(Settings.ACTION_SETTINGS)))
+                    }
+                }
+                if (data.bangla && hasBangla == false) {
+                    Text(L.t("ফোনে বাংলা ভয়েস নেই। Google Speech Services থেকে বাংলা ভয়েস নামিয়ে নিন।",
+                        "No Bangla voice on this phone. Install it from Google Speech Services."), color = C.amber, fontSize = 15.sp)
+                }
+                Text(L.t("আরও আপন করতে: ওষুধ পেজে মানুষের নামে চাপ দিয়ে নিজের কণ্ঠে রেকর্ড করুন।",
+                    "For a warmer voice: tap a person's name on the medicine page and record your own voice."),
+                    color = C.muted, fontSize = 14.sp)
+            }
+
+            // ---- reminders: a test, then everything the phone must allow
+            Section(Icons.Filled.NotificationsActive, L.t("মনে করানো", "Reminders"))
             Card(Modifier.fillMaxWidth(), color = C.greenSoft) {
                 Text(L.t("মনে করানো পরীক্ষা করুন", "Test a reminder"), color = C.text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
                 Text(L.t("১ মিনিট পরে একটা পরীক্ষার এলার্ম বাজবে। ফোন লক করে রেখে দেখুন।",
@@ -121,58 +172,41 @@ fun SettingsScreen(data: SathiData, back: () -> Unit, askNotifications: () -> Un
                     Toast.makeText(context, L.t("১ মিনিট পরে বাজবে", "Rings in 1 minute"), Toast.LENGTH_LONG).show()
                 }
             }
-
-            Card(Modifier.fillMaxWidth()) {
-                Toggle(L.t("বাংলা ভাষা", "Bangla language"), data.bangla) { on -> Store.update { it.copy(bangla = on) } }
-                Toggle(L.t("কথা বলে মনে করাবে", "Say the reminder aloud"), data.voiceOn) { on -> Store.update { it.copy(voiceOn = on) } }
-                Text(L.t("কথার গতি", "Speaking speed") + ": " +
-                    if (rate < 0.75f) L.t("ধীরে", "slow") else if (rate > 1.0f) L.t("দ্রুত", "fast") else L.t("মাঝারি", "normal"),
-                    color = C.muted, fontSize = 15.sp)
-                Slider(value = rate, onValueChange = { rate = it }, valueRange = 0.6f..1.2f,
-                    onValueChangeFinished = { Store.update { it.copy(speechRate = rate) } },
-                    colors = SliderDefaults.colors(thumbColor = C.green, activeTrackColor = C.green, inactiveTrackColor = C.line,
-                        activeTickColor = C.green, inactiveTickColor = C.muted))
-                SmallButton(if (testing) L.t("বলছে...", "Speaking...") else L.t("ভয়েস শুনে দেখুন", "Test the voice"), C.green) {
-                    testing = true
-                    // only the phone's voice, no family name (real reminders call the person by their own name)
-                    val text = L.speech("", L.t("প্রেশারের ওষুধ", "blood pressure medicine"),
-                        L.t("১টা", "1 tablet"), Food.AFTER, data.bangla)
-                    Voice.say(context, text, data.bangla, rate) { testing = false }
-                }
-                Text(L.t("আরও আপন করতে: ওষুধ পেজে মানুষের নামে চাপ দিয়ে নিজের কণ্ঠে রেকর্ড করুন।",
-                    "For a warmer voice: tap a person's name on the medicine page and record your own voice."),
-                    color = C.muted, fontSize = 14.sp)
-                if (data.bangla && hasBangla == false) {
-                    Text(L.t("ফোনে বাংলা ভয়েস নেই। Google Speech Services থেকে বাংলা ভয়েস নামিয়ে নিন।",
-                        "No Bangla voice on this phone. Install it from Google Speech Services."), color = C.amber, fontSize = 15.sp)
-                }
-                SmallButton(L.t("ফোনের ভয়েস সেটিংস", "Phone voice settings"), C.cardHigh) {
-                    openFirst(context, listOf(Intent("com.android.settings.TTS_SETTINGS"), Intent(Settings.ACTION_SETTINGS)))
-                }
-            }
-
             val quiet = remember(refresh) { com.bdcoder.sathi.reminder.Volume.tooLow(context) }
             var raised by remember { mutableStateOf(false) }
-            Status(L.t("এলার্মের ভলিউম", "Alarm volume"), !quiet || raised,
-                L.t("খুব কম, এলার্ম শোনা নাও যেতে পারে", "Very low, the alarm may not be heard")) {
-                com.bdcoder.sathi.reminder.Volume.raise(context)
-                raised = true
-            }
-            Status(L.t("নোটিফিকেশন", "Notifications"), notes,
-                L.t("বন্ধ আছে, তাই মনে করাতে পারবে না", "Off, so reminders cannot show"), onFix = askNotifications)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                Status(L.t("ঠিক সময়ে বাজবে", "Ring on time"), exact,
-                    L.t("চালু না করলে দেরিতে বাজতে পারে", "Without it reminders can be late")) {
-                    openFirst(context, listOf(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:${context.packageName}"))))
-                }
-            }
-            if (Build.VERSION.SDK_INT >= 34) {
-                Status(L.t("লক স্ক্রিনে বড় এলার্ম পেজ", "Full-screen alarm page"), fullScreen,
-                    L.t("চালু করলে ফোন লক থাকলেও ছবিসহ বড় পেজ খুলবে", "Turn on to show the big page with the photo on the lock screen")) {
-                    openFirst(context, listOf(Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:${context.packageName}"))))
-                }
-            }
             val lockOk = remember(refresh) { com.bdcoder.sathi.PhoneMaker.lockScreenAllowed(context) }
+            Card(Modifier.fillMaxWidth()) {
+                Text(L.t("ফোনের অনুমতি", "Phone permissions"), color = C.muted, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                Divider()
+                Status(L.t("নোটিফিকেশন", "Notifications"), notes,
+                    L.t("বন্ধ আছে, তাই মনে করাতে পারবে না", "Off, so reminders cannot show"), onFix = askNotifications)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    Divider()
+                    Status(L.t("ঠিক সময়ে বাজবে", "Ring on time"), exact,
+                        L.t("চালু না করলে দেরিতে বাজতে পারে", "Without it reminders can be late")) {
+                        openFirst(context, listOf(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:${context.packageName}"))))
+                    }
+                }
+                if (Build.VERSION.SDK_INT >= 34) {
+                    Divider()
+                    Status(L.t("লক স্ক্রিনে বড় এলার্ম পেজ", "Full-screen alarm page"), fullScreen,
+                        L.t("চালু করলে ফোন লক থাকলেও ছবিসহ বড় পেজ খুলবে", "Turn on to show the big page with the photo on the lock screen")) {
+                        openFirst(context, listOf(Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:${context.packageName}"))))
+                    }
+                }
+                Divider()
+                Status(L.t("ব্যাটারি সেভার থেকে মুক্ত", "Not stopped by battery saver"), battery,
+                    L.t("ব্যাটারি সেটিংসে BD সাথীকে \"No restrictions\" দিন", "Set BD Sathi to \"No restrictions\" in battery settings")) {
+                    openFirst(context, listOf(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS),
+                        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}"))))
+                }
+                Divider()
+                Status(L.t("এলার্মের ভলিউম", "Alarm volume"), !quiet || raised,
+                    L.t("খুব কম, এলার্ম শোনা নাও যেতে পারে", "Very low, the alarm may not be heard")) {
+                    com.bdcoder.sathi.reminder.Volume.raise(context)
+                    raised = true
+                }
+            }
             if (lockOk != true) {
                 // Xiaomi/Redmi/Oppo/Vivo: their own "Show on Lock screen" permission
                 Card(Modifier.fillMaxWidth(), color = C.amberSoft) {
@@ -183,11 +217,6 @@ fun SettingsScreen(data: SathiData, back: () -> Unit, askNotifications: () -> Un
                         color = C.muted, fontSize = 15.sp)
                     SmallButton(L.t("চালু করুন", "Turn on"), C.green) { com.bdcoder.sathi.PhoneMaker.openLockScreenSettings(context) }
                 }
-            }
-            Status(L.t("ব্যাটারি সেভার থেকে মুক্ত", "Not stopped by battery saver"), battery,
-                L.t("ব্যাটারি সেটিংসে BD সাথীকে \"No restrictions\" দিন", "Set BD Sathi to \"No restrictions\" in battery settings")) {
-                openFirst(context, listOf(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS),
-                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}"))))
             }
             if (strictPhone) {
                 Card(Modifier.fillMaxWidth(), color = C.amberSoft) {
@@ -200,29 +229,16 @@ fun SettingsScreen(data: SathiData, back: () -> Unit, askNotifications: () -> Un
                 }
             }
 
-            val crash = remember(refresh) { com.bdcoder.sathi.CrashLog.last(context) }
-            var crashGone by remember { mutableStateOf(false) }
-            if (crash != null && !crashGone) {
-                Card(Modifier.fillMaxWidth(), color = C.redSoft) {
-                    Text(L.t("অ্যাপ আগে একবার বন্ধ হয়ে গিয়েছিল", "The app stopped once"), color = C.text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-                    Text(L.t("রিপোর্টটা পাঠালে সমস্যাটা ঠিক করা যাবে। এতে শুধু অ্যাপের ভেতরের তথ্য আছে, আপনার ওষুধের তথ্য নেই।",
-                        "Sending the report helps fix it. It only has technical details, none of your medicines."),
-                        color = C.muted, fontSize = 15.sp)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        SmallButton(L.t("রিপোর্ট পাঠান", "Send report"), C.green) { com.bdcoder.sathi.CrashLog.share(context, crash) }
-                        androidx.compose.material3.TextButton(onClick = { com.bdcoder.sathi.CrashLog.clear(context); crashGone = true }) {
-                            Text(L.t("মুছুন", "Delete"), color = C.muted)
-                        }
-                    }
-                }
-            }
-
+            // ---- how it looks
+            Section(Icons.Filled.Palette, L.t("দেখতে কেমন", "Look"))
             Card(Modifier.fillMaxWidth()) {
-                Text(L.t("দেখতে কেমন", "Look"), color = C.text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
                 Toggle(L.t("সাদা রঙের থিম", "Light theme"), data.lightTheme) { on -> Store.update { it.copy(lightTheme = on) } }
+                Divider()
                 Toggle(L.t("বড় লেখা", "Bigger text"), data.bigText) { on -> Store.update { it.copy(bigText = on) } }
             }
 
+            // ---- safety
+            Section(Icons.Filled.Lock, L.t("নিরাপত্তা", "Safety"))
             Card(Modifier.fillMaxWidth()) {
                 Text(L.t("PIN লক", "PIN lock"), color = C.text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
                 Text(L.t("অন্য কেউ যেন অ্যাপ খুলে কিছু বদলাতে না পারে। এলার্ম PIN ছাড়াই বাজবে।",
@@ -238,6 +254,8 @@ fun SettingsScreen(data: SathiData, back: () -> Unit, askNotifications: () -> Un
                 }
             }
 
+            // ---- backup
+            Section(Icons.Filled.CloudUpload, L.t("ব্যাকআপ", "Backup"))
             Card(Modifier.fillMaxWidth()) {
                 Text(L.t("Google Drive-এ নিজে থেকে ব্যাকআপ", "Automatic backup to Google Drive"), color = C.text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
                 Text(L.t("ফোনের Google ব্যাকআপ চালু থাকলে সব ওষুধ আর হিসাব নিজে থেকে আপনার Google Drive-এ থাকে (দিনে একবার, Wi-Fi থাকলে)। নতুন ফোনে একই Google অ্যাকাউন্টে ঢুকে BD সাথী বসালে সব ফিরে আসে।",
@@ -245,7 +263,6 @@ fun SettingsScreen(data: SathiData, back: () -> Unit, askNotifications: () -> Un
                     color = C.muted, fontSize = 15.sp)
                 SmallButton(L.t("Google ব্যাকআপ চালু করুন", "Turn on Google backup"), C.green) { openGoogleBackup(context) }
             }
-
             Card(Modifier.fillMaxWidth()) {
                 Text(L.t("ব্যাকআপ ফাইল", "Backup file"), color = C.text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
                 Text(L.t("নিজের হাতে রাখতে: সব ওষুধ, হিসাব, ছবি আর ইতিহাস একটা ব্যাকআপ ফাইলে বানিয়ে Drive বা WhatsApp-এ রেখে দিন।",
@@ -281,6 +298,24 @@ fun SettingsScreen(data: SathiData, back: () -> Unit, askNotifications: () -> Un
                 )
             }
 
+            // ---- the app itself
+            Section(Icons.Filled.Info, L.t("অ্যাপ", "App"))
+            val crash = remember(refresh) { com.bdcoder.sathi.CrashLog.last(context) }
+            var crashGone by remember { mutableStateOf(false) }
+            if (crash != null && !crashGone) {
+                Card(Modifier.fillMaxWidth(), color = C.redSoft) {
+                    Text(L.t("অ্যাপ আগে একবার বন্ধ হয়ে গিয়েছিল", "The app stopped once"), color = C.text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                    Text(L.t("রিপোর্টটা পাঠালে সমস্যাটা ঠিক করা যাবে। এতে শুধু অ্যাপের ভেতরের তথ্য আছে, আপনার ওষুধের তথ্য নেই।",
+                        "Sending the report helps fix it. It only has technical details, none of your medicines."),
+                        color = C.muted, fontSize = 15.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SmallButton(L.t("রিপোর্ট পাঠান", "Send report"), C.green) { com.bdcoder.sathi.CrashLog.share(context, crash) }
+                        androidx.compose.material3.TextButton(onClick = { com.bdcoder.sathi.CrashLog.clear(context); crashGone = true }) {
+                            Text(L.t("মুছুন", "Delete"), color = C.muted)
+                        }
+                    }
+                }
+            }
             if (Updater.enabled) {
                 Card(Modifier.fillMaxWidth()) {
                     Text(L.t("আপডেট", "Updates"), color = C.text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
@@ -296,7 +331,6 @@ fun SettingsScreen(data: SathiData, back: () -> Unit, askNotifications: () -> Un
                     }
                 }
             }
-
             Card(Modifier.fillMaxWidth()) {
                 Text("BD সাথী " + L.digits(BuildConfig.VERSION_NAME), color = C.text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
                 Text(L.t("আপনার সব তথ্য শুধু এই ফোনেই থাকে, কোথাও পাঠানো হয় না।",
@@ -309,6 +343,18 @@ fun SettingsScreen(data: SathiData, back: () -> Unit, askNotifications: () -> Un
         }
     }
 }
+
+/** A group heading: picture and name. */
+@Composable
+private fun Section(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String) {
+    Row(Modifier.padding(top = 8.dp, start = 4.dp).semantics { heading() }, verticalAlignment = Alignment.CenterVertically) {
+        androidx.compose.material3.Icon(icon, contentDescription = null, tint = C.green, modifier = Modifier.size(22.dp))
+        Text("  $title", color = C.green, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+private fun Divider() = androidx.compose.material3.HorizontalDivider(color = C.line, modifier = Modifier.padding(vertical = 2.dp))
 
 @Composable
 fun UpdateLine(s: UpdateState) {
@@ -328,22 +374,35 @@ fun UpdateLine(s: UpdateState) {
 
 @Composable
 private fun Status(title: String, ok: Boolean, problem: String, onFix: () -> Unit) {
-    Card(Modifier.fillMaxWidth(), color = if (ok) C.card else C.amberSoft) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(title, color = C.text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-                Text(if (ok) L.t("✓ চালু আছে", "✓ On") else problem, color = if (ok) C.green else C.muted, fontSize = 15.sp)
-            }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title, color = C.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+            Text(if (ok) L.t("✓ চালু আছে", "✓ On") else problem, color = if (ok) C.green else C.amber, fontSize = 14.sp)
         }
         if (!ok) SmallButton(L.t("চালু করুন", "Turn on"), C.green, onFix)
     }
 }
 
+/** A setting that is on or off: the whole line can be tapped; the switch says চালু / বন্ধ in words. */
 @Composable
 private fun Toggle(text: String, on: Boolean, change: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().toggleable(value = on, role = Role.Switch, onValueChange = change), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().toggleable(value = on, role = Role.Switch, onValueChange = change).padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically) {
         Text(text, color = C.text, fontSize = 18.sp, modifier = Modifier.weight(1f))
-        Switch(checked = on, onCheckedChange = null,
-            colors = SwitchDefaults.colors(checkedTrackColor = C.green))
+        OnOff(on)
+    }
+}
+
+/** The switch itself: a wide pill, green with "চালু" when on, grey with "বন্ধ" when off; the knob slides. */
+@Composable
+fun OnOff(on: Boolean) {
+    val knob by androidx.compose.animation.core.animateDpAsState(if (on) 40.dp else 2.dp, label = "knob")
+    val track by androidx.compose.animation.animateColorAsState(if (on) C.green else C.line, label = "track")
+    androidx.compose.foundation.layout.Box(Modifier.size(width = 76.dp, height = 36.dp).clip(RoundedCornerShape(50)).background(track)) {
+        Text(if (on) L.t("চালু", "ON") else L.t("বন্ধ", "OFF"), color = if (on) Color.White else C.text, fontSize = 13.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.align(if (on) Alignment.CenterStart else Alignment.CenterEnd).padding(horizontal = 10.dp))
+        androidx.compose.foundation.layout.Box(Modifier.offset(x = knob).align(Alignment.CenterStart).size(32.dp)
+            .clip(RoundedCornerShape(50)).background(Color.White))
     }
 }
