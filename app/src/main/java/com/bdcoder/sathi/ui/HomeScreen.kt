@@ -17,7 +17,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Medication
 import androidx.compose.material.icons.filled.AccountBalanceWallet
-import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -41,8 +40,8 @@ import kotlinx.coroutines.launch
 import java.time.LocalDateTime
 
 /**
- * Categories of the app. Each one is its own part; a new category is one more
- * entry here plus its screens.
+ * The main parts on the home page (now: medicine and accounts). Each one opens its own
+ * page with its own tabs inside; a new part is one more entry here, a card below and its screens.
  */
 enum class Category { MEDICINE, HISAB }
 
@@ -103,12 +102,6 @@ fun HomeScreen(data: SathiData, open: (Category) -> Unit, settings: () -> Unit,
                 },
                 onClick = { open(Category.HISAB) },
             )
-            CategoryCard(
-                icon = Icons.Filled.MoreHoriz, color = C.cardHigh,
-                title = L.t("আরও আসছে", "More coming"),
-                subtitle = L.t("নতুন সুবিধা শীঘ্রই এখানে যোগ হবে", "New features will appear here soon"),
-                onClick = null,
-            )
             Spacer(Modifier.height(24.dp))
         }
     }
@@ -118,11 +111,11 @@ fun HomeScreen(data: SathiData, open: (Category) -> Unit, settings: () -> Unit,
 private fun CategoryCard(icon: ImageVector, color: Color, title: String, subtitle: String, onClick: (() -> Unit)?) {
     Card(Modifier.fillMaxWidth(), color = C.card, onClick = onClick) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(64.dp).clip(RoundedCornerShape(16.dp)).background(color), contentAlignment = Alignment.Center) {
-                Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(36.dp))
+            Box(Modifier.size(80.dp).clip(RoundedCornerShape(20.dp)).background(color), contentAlignment = Alignment.Center) {
+                Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(46.dp))
             }
-            Column(Modifier.padding(start = 16.dp)) {
-                Text(title, color = C.text, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            Column(Modifier.padding(start = 16.dp, top = 10.dp, bottom = 10.dp)) {
+                Text(title, color = C.text, fontSize = 26.sp, fontWeight = FontWeight.Bold)
                 Text(subtitle, color = C.muted, fontSize = 16.sp)
             }
         }

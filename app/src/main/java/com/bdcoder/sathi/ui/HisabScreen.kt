@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -81,6 +83,26 @@ object HisabWords {
         Book.DUES -> Icons.Filled.Handshake
         Book.SHOPPING -> Icons.Filled.ShoppingCart
         Book.SAVINGS -> Icons.Filled.Savings
+    }
+
+    /** one short line for the book's tile: its main number */
+    fun summary(data: HisabData, b: Book, bn: Boolean = L.bn, today: LocalDate = LocalDate.now()): String {
+        val ledgers = data.ledgers.filter { it.book == b }
+        if (ledgers.isEmpty()) return if (bn) "এখনো খাতা নেই" else "No ledger yet"
+        val all = ledgers.map { Money.totals(data, it) }
+        fun tk(p: Long) = Money.taka(p, bn)
+        return when (b) {
+            Book.CONTRACTOR -> (if (bn) "দিতে হবে " else "To pay ") + tk(all.sumOf { it.balance.coerceAtLeast(0) })
+            Book.HAJIRA -> (if (bn) "পাওনা " else "Owed ") + tk(all.sumOf { it.balance.coerceAtLeast(0) })
+            Book.PERSONAL -> (if (bn) "আজ থাকল " else "Left today ") +
+                tk(ledgers.sumOf { Money.totals(b, Money.onDay(data.entriesOf(it.id), today)).balance })
+            Book.DUES -> Money.duesSplit(data).let { (get, give) ->
+                (if (bn) "পাবেন " else "Get ") + tk(get) + "\n" + (if (bn) "দেবেন " else "Give ") + tk(give)
+            }
+            Book.SHOPPING -> (if (bn) "এই মাসে " else "This month ") +
+                tk(ledgers.sumOf { Money.totals(b, Money.inMonth(data.entriesOf(it.id), YearMonth.from(today))).balance })
+            Book.SAVINGS -> (if (bn) "জমা " else "Saved ") + tk(all.sumOf { it.balance })
+        }
     }
 
     fun about(b: Book, bn: Boolean = L.bn): String = when (b) {
@@ -219,10 +241,14 @@ object HisabWords {
 
 private fun moneyColor(good: Boolean?): Color = when (good) { true -> C.green; false -> C.red; null -> C.text }
 
-/** The accounts home: five books as tabs, each with its own ledgers. */
+/**
+ * The accounts part. [tab] below 0: the menu, one big picture tile per book.
+ * A book opens its own page with its ledgers. A new book is one more [Book] entry.
+ */
 @Composable
 fun HisabScreen(data: HisabData, tab: Int, selectTab: (Int) -> Unit, back: () -> Unit, open: (Long) -> Unit) {
-    val book = Book.entries[tab.coerceIn(0, Book.entries.size - 1)]
+    if (tab !in Book.entries.indices) return HisabMenu(data, back, selectTab)
+    val book = Book.entries[tab]
     val ledgers = data.ledgers.filter { it.book == book }
         .sortedWith(compareBy<Ledger> { it.closedOn != null }.thenByDescending { l -> data.entriesOf(l.id).maxOfOrNull { it.at } ?: l.createdAt })
     var adding by remember { mutableStateOf(false) }
@@ -230,9 +256,9 @@ fun HisabScreen(data: HisabData, tab: Int, selectTab: (Int) -> Unit, back: () ->
 
     Box(Modifier.fillMaxSize().background(C.bg)) {
         Column(Modifier.fillMaxSize()) {
-            TopBar(L.t("হিসাব", "Accounts"), onBack = back)
-            Tabs(Book.entries.map { HisabWords.book(it) }, Book.entries.map { HisabWords.icon(it) }, book.ordinal, C.blue,
-                columns = 3, select = selectTab)
+            TopBar(HisabWords.book(book), onBack = { selectTab(-1) }) {
+                Icon(HisabWords.icon(book), contentDescription = null, tint = C.blue, modifier = Modifier.padding(end = 12.dp))
+            }
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(HisabWords.about(book), color = C.muted, fontSize = 15.sp)
@@ -284,6 +310,42 @@ fun HisabScreen(data: HisabData, tab: Int, selectTab: (Int) -> Unit, back: () ->
         )
     }
     if (adding) LedgerDialog(book, null, close = { adding = false }) { open(it) }
+}
+
+/** The accounts menu: a big tile per book, with its name and its main number. */
+@Composable
+private fun HisabMenu(data: HisabData, back: () -> Unit, select: (Int) -> Unit) {
+    Column(Modifier.fillMaxSize().background(C.bg)) {
+        TopBar(L.t("হিসাব", "Accounts"), onBack = back)
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(L.t("কোন হিসাব রাখবেন? একটা বেছে নিন।", "Which account? Pick one."), color = C.muted, fontSize = 17.sp)
+            Book.entries.chunked(2).forEach { row ->
+                Row(Modifier.fillMaxWidth().height(androidx.compose.foundation.layout.IntrinsicSize.Min),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    row.forEach { b ->
+                        Column(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(18.dp)).background(C.card)
+                            .clickable { select(b.ordinal) }
+                            .semantics(mergeDescendants = true) {}
+                            .padding(14.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Box(Modifier.size(72.dp).clip(RoundedCornerShape(18.dp)).background(C.blue), contentAlignment = Alignment.Center) {
+                                Icon(HisabWords.icon(b), contentDescription = null, tint = Color.White, modifier = Modifier.size(44.dp))
+                            }
+                            Text(HisabWords.book(b), color = C.text, fontSize = 19.sp, fontWeight = FontWeight.Bold,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                            Text(HisabWords.summary(data, b), color = C.muted, fontSize = 14.sp,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                        }
+                    }
+                    repeat(2 - row.size) { Box(Modifier.weight(1f)) }
+                }
+            }
+            Text(L.t("সব হিসাব শুধু এই ফোনেই থাকে। সেটিংস থেকে ব্যাকআপ রাখুন।",
+                "All accounts stay on this phone only. Keep a backup from Settings."), color = C.muted, fontSize = 13.sp)
+            Spacer(Modifier.height(24.dp))
+        }
+    }
 }
 
 @Composable

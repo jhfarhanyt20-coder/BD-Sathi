@@ -60,7 +60,8 @@ class MainActivity : ComponentActivity() {
                 var profile by rememberSaveable { mutableLongStateOf(-1L) }
                 // which tab of the medicine part and of the accounts part, and the open ledger
                 var medTab by rememberSaveable { mutableIntStateOf(0) }
-                var hisabTab by rememberSaveable { mutableIntStateOf(0) }
+                // -1 = the accounts menu, else the open book
+                var hisabTab by rememberSaveable { mutableIntStateOf(-1) }
                 var ledgerId by rememberSaveable { mutableLongStateOf(-1L) }
                 val hisab by com.bdcoder.sathi.data.HisabStore.data.collectAsStateWithLifecycle()
                 val profileId = data.profiles.firstOrNull { it.id == profile }?.id ?: data.profiles.firstOrNull()?.id ?: -1L
@@ -90,6 +91,8 @@ class MainActivity : ComponentActivity() {
                 }
 
                 BackHandler(enabled = screen != "home") {
+                    // inside the accounts: a book goes back to the accounts menu first
+                    if (screen == "hisab" && hisabTab >= 0) { hisabTab = -1; return@BackHandler }
                     screen = when (screen) { "edit", "history", "report" -> "medicine"; "pin" -> "settings"; "ledger" -> "hisab"; else -> "home" }
                 }
                 when (screen) {
@@ -107,7 +110,7 @@ class MainActivity : ComponentActivity() {
                     "settings" -> SettingsScreen(data, back = { screen = "home" }, askNotifications = ::requestNotifications, refresh = resumed,
                         setPin = { screen = "pin" })
                     "pin" -> PinSetup { screen = "settings" }
-                    else -> HomeScreen(data, open = { screen = if (it == Category.HISAB) "hisab" else "medicine" }, settings = { screen = "settings" }, hisab = hisab)
+                    else -> HomeScreen(data, open = { if (it == Category.HISAB) { hisabTab = -1; screen = "hisab" } else screen = "medicine" }, settings = { screen = "settings" }, hisab = hisab)
                 }
             }
         }

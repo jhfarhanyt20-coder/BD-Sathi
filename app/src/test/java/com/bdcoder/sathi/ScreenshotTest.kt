@@ -160,6 +160,7 @@ class ScreenshotTest {
         val h = com.bdcoder.sathi.data.HisabStore.current
         preview("home") { HomeScreen(Store.current, {}, {}, h) }
         for (t in 0..4) preview("med-$t") { MedicineScreen(Store.current, 2, {}, {}, {}, {}, t) }
+        preview("hisab-menu") { com.bdcoder.sathi.ui.HisabScreen(h, -1, {}, {}, {}) }
         for (t in 0..5) preview("hisab-$t") { com.bdcoder.sathi.ui.HisabScreen(h, t, {}, {}, {}) }
         preview("ledger-1") { com.bdcoder.sathi.ui.LedgerScreen(h, 1) {} }
         preview("ledger-4") { com.bdcoder.sathi.ui.LedgerScreen(h, 4) {} }
@@ -168,6 +169,7 @@ class ScreenshotTest {
         preview("ledger-5") { com.bdcoder.sathi.ui.LedgerScreen(h, 5) {} }
         Store.update { it.copy(bangla = false, lightTheme = true) }
         preview("en-hisab-0") { com.bdcoder.sathi.ui.HisabScreen(h, 0, {}, {}, {}) }
+        preview("en-hisab-menu") { com.bdcoder.sathi.ui.HisabScreen(h, -1, {}, {}, {}) }
         preview("en-med-3") { MedicineScreen(Store.current, 2, {}, {}, {}, {}, 3) }
     }
 

@@ -223,4 +223,14 @@ class HisabTest {
         assertNull(old.ledgers.single().closedOn)
         assertEquals(0.0, old.entries.single().days, 0.0)
     }
+
+    @Test fun menuTileLines() {
+        val data = HisabData(
+            ledgers = listOf(Ledger(1, Book.DUES, "করিম"), Ledger(2, Book.HAJIRA, "রহিম", rate = 80000)),
+            entries = listOf(e(1, 1, 5000, Kind.OUT), Entry(2, 2, day, 80000, Kind.BILL, days = 1.0), e(3, 2, 300, Kind.OUT)),
+        )
+        assertEquals(listOf("পাবেন ৳ ৫,০০০", "দেবেন ৳ ০"), HisabWords.summary(data, Book.DUES, true, day).lines())
+        assertEquals("পাওনা ৳ ৫০০", HisabWords.summary(data, Book.HAJIRA, true, day))
+        assertEquals("এখনো খাতা নেই", HisabWords.summary(data, Book.SAVINGS, true, day))
+    }
 }
