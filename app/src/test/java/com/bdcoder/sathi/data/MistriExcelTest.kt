@@ -120,6 +120,25 @@ class MistriExcelTest {
         assertEquals(KajStore.current, KajData.from(JSONObject(KajStore.current.toJson().toString())))
     }
 
+    @Test fun haziraReminderCountsMasonsLeftToday() {
+        KajStore.init(context)
+        val today = java.time.LocalDate.now()
+        val a = KajStore.saveMistri(Mistri(0, "করিম", rate = 800))
+        val b = KajStore.saveMistri(Mistri(0, "রহিম", rate = 700))
+        val c = KajStore.saveMistri(Mistri(0, "জসিম", rate = 600))
+        KajStore.closeMistri(c, today.minusDays(1))
+        assertEquals(2, com.bdcoder.sathi.reminder.ExpenseReminder.haziraLeft(today))
+        KajStore.setCell(a, today, true, 0)
+        // money only (no P/A) still needs the hazira
+        KajStore.setCell(b, today, null, 200)
+        assertEquals(1, com.bdcoder.sathi.reminder.ExpenseReminder.haziraLeft(today))
+        KajStore.setCell(b, today, false, 200)
+        assertEquals(0, com.bdcoder.sathi.reminder.ExpenseReminder.haziraLeft(today))
+        KajStore.setHaziraReminder(java.time.LocalTime.of(18, 30))
+        assertEquals(KajStore.current, KajData.from(JSONObject(KajStore.current.toJson().toString())))
+        assertEquals(java.time.LocalTime.of(18, 30), KajData.from(JSONObject(KajStore.current.toJson().toString())).haziraReminder)
+    }
+
     @Test fun takaAsTyped() {
         assertEquals(850L, Hazira.taka("850"))
         assertEquals(850L, Hazira.taka("৮৫০"))

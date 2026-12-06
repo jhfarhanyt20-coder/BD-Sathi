@@ -21,6 +21,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Alarm
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.TableView
@@ -67,6 +68,7 @@ fun shareExcel(context: android.content.Context, name: String, sheet: Excel.Shee
 @Composable
 fun MistriList(data: KajData, open: (Long) -> Unit) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        item { HaziraReminderCard(data.haziraReminder) }
         if (data.mistris.isEmpty()) item {
             Text(L.t("এখনো কোনো মিস্ত্রি নেই। নিচের বাটন দিয়ে মিস্ত্রি যোগ করুন।", "No mason yet. Add one with the button below."),
                 color = C.muted, fontSize = 17.sp)
@@ -373,4 +375,33 @@ private fun RateDialog(m: Mistri, from: LocalDate, close: () -> Unit) {
         },
         dismissButton = { TextButton(onClick = close) { Text(L.t("বাতিল", "Cancel")) } },
     )
+}
+
+/** The daily "write today's hazira" reminder: off, or at the contractor's own time. */
+@Composable
+private fun HaziraReminderCard(time: java.time.LocalTime?) {
+    val context = LocalContext.current
+    fun pick(start: java.time.LocalTime) {
+        android.app.TimePickerDialog(context, { _, h, min ->
+            KajStore.setHaziraReminder(java.time.LocalTime.of(h, min))
+            com.bdcoder.sathi.reminder.ExpenseReminder.schedule(context)
+        }, start.hour, start.minute, false).show()
+    }
+    Card(Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Filled.Alarm, contentDescription = null, tint = if (time == null) C.muted else C.green)
+            Text("  " + if (time == null) L.t("হাজিরা উঠানোর কথা মনে করানো বন্ধ", "Wage reminder off")
+                else L.t("প্রতিদিন ", "Every day at ") + L.time(time) + L.t(" এ হাজিরা উঠানোর কথা মনে করাবে", ": reminder to write wages"),
+                color = C.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SmallButton(if (time == null) L.t("সময় দিন", "Set a time") else L.t("সময় বদলান", "Change time"), C.green) {
+                pick(time ?: java.time.LocalTime.of(18, 0))
+            }
+            if (time != null) SmallButton(L.t("বন্ধ করুন", "Turn off"), C.cardHigh) {
+                KajStore.setHaziraReminder(null)
+                com.bdcoder.sathi.reminder.ExpenseReminder.schedule(context)
+            }
+        }
+    }
 }

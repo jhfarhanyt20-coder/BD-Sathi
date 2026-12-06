@@ -77,7 +77,11 @@ class MainActivity : ComponentActivity() {
                 val kaj by com.bdcoder.sathi.data.KajStore.data.collectAsStateWithLifecycle()
                 // the expense note opens the expense book
                 androidx.compose.runtime.LaunchedEffect(openRequest) {
-                    if (openRequest == com.bdcoder.sathi.reminder.ExpenseReminder.OPEN_EXPENSE) { screen = "expense"; openRequest = null }
+                    when (openRequest) {
+                        com.bdcoder.sathi.reminder.ExpenseReminder.OPEN_EXPENSE -> { screen = "expense"; openRequest = null }
+                        // the hazira note opens the contractor's masons tab
+                        com.bdcoder.sathi.reminder.ExpenseReminder.OPEN_MASONS -> { contractorTab = 1; screen = "contractor"; openRequest = null }
+                    }
                 }
                 val profileId = data.profiles.firstOrNull { it.id == profile }?.id ?: data.profiles.firstOrNull()?.id ?: -1L
                 resumed // read so the screen recomposes after returning from Android settings
