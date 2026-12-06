@@ -96,6 +96,30 @@ class MistriExcelTest {
         assertNull(KajStore.current.expenseReminder)
     }
 
+    @Test fun wageRaisedFromADayKeepsGoing() {
+        KajStore.init(context)
+        val id = KajStore.saveMistri(Mistri(0, "করিম", rate = 800, startDate = d1))
+        (0L..5L).forEach { KajStore.setCell(id, d1.plusDays(it), true, 0) }
+        // raised to 850 from the 4th day: that day and every later one use 850, earlier days keep 800
+        KajStore.setRateFrom(id, d1.plusDays(3), 850)
+        var m = KajStore.current.mistri(id)!!
+        assertEquals(listOf(800L, 800L, 800L, 850L, 850L, 850L), Hazira.rows(m, KajStore.current.daysOf(id)).map { it.wage })
+        // a day added later still gets the latest wage
+        KajStore.setCell(id, d1.plusDays(10), true, 0)
+        m = KajStore.current.mistri(id)!!
+        assertEquals(850L, Hazira.rows(m, KajStore.current.daysOf(id)).last().wage)
+        assertEquals(3 * 800L + 4 * 850L, Hazira.sum(m, KajStore.current.daysOf(id)).wages)
+        // cut back to 820 from day 8
+        KajStore.setRateFrom(id, d1.plusDays(8), 820)
+        m = KajStore.current.mistri(id)!!
+        assertEquals(820L, m.rateOn(d1.plusDays(10)))
+        assertEquals(850L, m.rateOn(d1.plusDays(7)))
+        // setting a day back to the wage it already has removes the change
+        KajStore.setRateFrom(id, d1.plusDays(8), 850)
+        assertEquals(setOf(d1.plusDays(3)), KajStore.current.mistri(id)!!.rateFrom.keys)
+        assertEquals(KajStore.current, KajData.from(JSONObject(KajStore.current.toJson().toString())))
+    }
+
     @Test fun takaAsTyped() {
         assertEquals(850L, Hazira.taka("850"))
         assertEquals(850L, Hazira.taka("৮৫০"))

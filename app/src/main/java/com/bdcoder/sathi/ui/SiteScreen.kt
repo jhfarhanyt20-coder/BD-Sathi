@@ -189,7 +189,7 @@ fun SiteScreen(data: KajData, siteId: Long, back: () -> Unit) {
             }
             item {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)) {
-                    listOf(L.t("তারিখ", "Date") to 1.2f, L.t("কী খরচ", "What") to 2f, L.t("টাকা", "Taka") to 1.1f)
+                    listOf(L.t("তারিখ", "Date") to 1.3f, L.t("কী খরচ", "What") to 2f, L.t("টাকা", "Taka") to 1.1f)
                         .forEach { (h, w) -> Text(h, color = C.muted, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(w)) }
                 }
             }
@@ -199,7 +199,7 @@ fun SiteScreen(data: KajData, siteId: Long, back: () -> Unit) {
             items(costs, key = { it.id }) { c ->
                 Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(C.card).clickable { heard = ""; cost = c }
                     .padding(horizontal = 8.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(HazWords.date(c.date).substringBeforeLast(" "), color = C.muted, fontSize = 14.sp, modifier = Modifier.weight(1.2f))
+                    Text(HazWords.day(c.date), color = C.muted, fontSize = 14.sp, modifier = Modifier.weight(1.3f))
                     Text(c.what.ifBlank { "–" }, color = C.text, fontSize = 15.sp, modifier = Modifier.weight(2f))
                     Text(Hazira.format(c.amount, L.bn), color = C.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1.1f))
                 }

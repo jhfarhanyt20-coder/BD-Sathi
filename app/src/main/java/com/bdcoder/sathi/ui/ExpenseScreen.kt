@@ -134,7 +134,7 @@ fun ExpenseScreen(data: KajData, back: () -> Unit) {
             list.groupBy { it.date }.forEach { (date, costs) ->
                 item(key = "d$date") {
                     Row(Modifier.fillMaxWidth().padding(top = 8.dp, start = 4.dp, end = 4.dp)) {
-                        Text(if (date == today) L.t("আজ", "Today") else HazWords.date(date), color = C.text, fontSize = 16.sp,
+                        Text(if (date == today) L.t("আজ · ", "Today · ") + HazWords.day(date) else HazWords.day(date), color = C.text, fontSize = 16.sp,
                             fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                         Text(tk(costs.sumOf { it.amount }), color = C.text, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                     }

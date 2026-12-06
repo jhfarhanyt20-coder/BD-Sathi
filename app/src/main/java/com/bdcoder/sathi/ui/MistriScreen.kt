@@ -13,6 +13,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.border
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -70,7 +75,7 @@ fun MistriList(data: KajData, open: (Long) -> Unit) {
             val sum = Hazira.sum(m, data.daysOf(m.id))
             Card(Modifier.fillMaxWidth(), color = if (m.closedOn != null) C.cardHigh else C.card, onClick = { open(m.id) }) {
                 Text(m.name, color = C.text, fontSize = 19.sp, fontWeight = FontWeight.Bold)
-                Text(listOfNotNull(m.phone.takeIf { it.isNotBlank() }?.let { L.digits(it) }, L.t("হাজিরা ", "Wage ") + tk(m.rate))
+                Text(listOfNotNull(m.phone.takeIf { it.isNotBlank() }?.let { L.digits(it) }, L.t("হাজিরা ", "Wage ") + tk(m.rateOn(LocalDate.now())))
                     .joinToString(" · "), color = C.muted, fontSize = 14.sp)
                 Text(L.t("পাওনা ", "Owed ") + tk(sum.owed) + (m.closedOn?.let { L.t(" · ক্লোজ ", " · closed ") + HazWords.date(it) } ?: ""),
                     color = if (sum.owed < 0) C.red else C.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
@@ -81,6 +86,9 @@ fun MistriList(data: KajData, open: (Long) -> Unit) {
 }
 
 object HazWords {
+    /** 03/12/2026, in Bangla digits when the app is in Bangla */
+    fun day(d: LocalDate, bn: Boolean = L.bn) = L.digits("%02d/%02d/%04d".format(d.dayOfMonth, d.monthValue, d.year), bn)
+
     fun date(d: LocalDate, bn: Boolean = L.bn) = L.digits("${d.dayOfMonth}", bn) + " " +
         d.month.getDisplayName(java.time.format.TextStyle.SHORT, if (bn) java.util.Locale.forLanguageTag("bn") else java.util.Locale.ENGLISH) +
         " " + L.digits("${d.year}", bn)
@@ -142,6 +150,7 @@ fun MistriScreen(data: KajData, mistriId: Long, back: () -> Unit) {
     val sum = Hazira.sum(m, days)
     var edit by remember { mutableStateOf(false) }
     var closing by remember { mutableStateOf(false) }
+    var rateDay by remember { mutableStateOf<LocalDate?>(null) }
     var showSum by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     val open = m.closedOn == null
 
@@ -158,10 +167,12 @@ fun MistriScreen(data: KajData, mistriId: Long, back: () -> Unit) {
         // the mason's details, small, top left
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
             Text(m.name, color = C.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-            listOfNotNull(m.phone.takeIf { it.isNotBlank() }?.let { L.digits(it) }, L.t("দিনের হাজিরা ", "Wage a day ") + tk(m.rate))
+            listOfNotNull(m.phone.takeIf { it.isNotBlank() }?.let { L.digits(it) },
+                L.t("দিনের হাজিরা ", "Wage a day ") + tk(m.rateOn(LocalDate.now())) +
+                    if (m.rateFrom.isNotEmpty()) L.t(" (শুরুতে ", " (at first ") + tk(m.rate) + ")" else "")
                 .forEach { Text(it, color = C.muted, fontSize = 14.sp) }
         }
-        LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(16.dp)) {
             item {
                 // folded to one line so the sheet starts high up; a tap opens the whole account
                 Card(Modifier.fillMaxWidth(), color = C.cardHigh, onClick = { showSum = !showSum }) {
@@ -178,6 +189,7 @@ fun MistriScreen(data: KajData, mistriId: Long, back: () -> Unit) {
                         Line(L.t("মোট দিল", "Given in all"), tk(sum.given), C.blue)
                     }
                 }
+                Spacer(Modifier.height(8.dp))
             }
             if (!open) item {
                 Card(Modifier.fillMaxWidth(), color = C.greenSoft) {
@@ -187,6 +199,7 @@ fun MistriScreen(data: KajData, mistriId: Long, back: () -> Unit) {
                         SmallButton(L.t("আবার খুলুন", "Open again"), C.cardHigh) { KajStore.closeMistri(m.id, null) }
                     }
                 }
+                Spacer(Modifier.height(8.dp))
             }
             if (open) item {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -196,18 +209,15 @@ fun MistriScreen(data: KajData, mistriId: Long, back: () -> Unit) {
                             m.start.year, m.start.monthValue - 1, m.start.dayOfMonth).show()
                     }) { Text(L.t("শুরুর তারিখ বদলান", "Change the first day"), color = C.blue, fontSize = 15.sp) }
                 }
-                Text(L.t("ছকে সরাসরি লিখুন: P/A ঘরে চাপলে বদলায় (ফাঁকা → P → A), \"দিল\" ঘরে টাকা লিখুন। ভুলে যাওয়া দিনও এখানে লেখা যায়।",
-                    "Write straight in the sheet: tap P/A to change it (blank → P → A), type the taka in \"Given\". Missed days can be filled in too."),
+                Text(L.t("ছকে সরাসরি লিখুন: P/A ঘরে চাপলে বদলায় (ফাঁকা → P → A), \"দিল\" ঘরে টাকা লিখুন। হাজিরা বাড়লে যেদিন থেকে বেড়েছে সেই দিনের \"হাজিরা\" ঘরে চাপুন।",
+                    "Write straight in the sheet: tap P/A to change it (blank → P → A), type the taka in \"Given\". When the wage goes up, tap the \"Wage\" cell of the day it starts."),
                     color = C.muted, fontSize = 13.sp)
+                Spacer(Modifier.height(8.dp))
             }
             // the sheet: one line per date, blank days too
-            item {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)) {
-                    listOf(L.t("তারিখ", "Date") to 1.3f, "P/A" to 0.8f, L.t("হাজিরা", "Wage") to 1f, L.t("দিল", "Given") to 1.2f, L.t("পাওনা", "Owed") to 1.1f)
-                        .forEach { (h, w) -> Text(h, color = C.muted, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(w)) }
-                }
-            }
-            items(sheet, key = { it.date.toString() }) { line -> SheetLine(m, line, open) }
+            item { SheetHead() }
+            itemsIndexed(sheet, key = { _, it -> it.date.toString() }) { i, line -> SheetLine(m, line, i + 1, open) { rateDay = line.date } }
+            item { SheetTotal(sum) }
             if (open && rows.isNotEmpty()) item {
                 TextButton(onClick = { closing = true }) {
                     Text(L.t("✓ হিসাব ক্লোজ করুন (কাজ শেষ)", "✓ Close the account (work finished)"), color = C.green, fontSize = 17.sp)
@@ -218,6 +228,7 @@ fun MistriScreen(data: KajData, mistriId: Long, back: () -> Unit) {
     }
 
     if (edit) MistriDialog(m, close = { edit = false }) {}
+    rateDay?.let { d -> RateDialog(m, d) { rateDay = null } }
     if (closing) {
         AlertDialog(onDismissRequest = { closing = false },
             title = { Text(L.t("হিসাব ক্লোজ: ", "Close: ") + m.name) },
@@ -250,38 +261,116 @@ private fun Line(label: String, value: String, color: Color = C.text, big: Boole
     }
 }
 
-/** One editable line of the mason's sheet: date, P/A (tap to change), wage, taka given (typed in place), owed. */
+// the sheet's columns (Excel-like): row number, date, P/A, wage, taka given, owed
+private val W_NO = 0.5f
+private val W_DATE = 1.75f
+private val W_PA = 0.6f
+private val W_WAGE = 0.95f
+private val W_GIVEN = 1.05f
+private val W_OWED = 1.05f
+
+/** One cell of the grid: its share of the width, full row height, a thin line round it. */
+private fun androidx.compose.foundation.layout.RowScope.cell(w: Float, bg: Color) =
+    Modifier.weight(w).fillMaxHeight().background(bg).border(0.5.dp, C.line)
+
 @Composable
-private fun SheetLine(m: Mistri, line: Hazira.Line, open: Boolean) {
-    var given by remember(line.date, line.day?.given) { mutableStateOf(line.day?.given?.takeIf { it > 0 }?.toString() ?: "") }
-    val today = line.date == LocalDate.now()
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(if (today) C.cardHigh else C.card)
-        .padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(HazWords.date(line.date).substringBeforeLast(" "), color = if (line.day == null) C.muted else C.text, fontSize = 15.sp,
-            fontWeight = if (today) FontWeight.Bold else FontWeight.Normal, modifier = Modifier.weight(1.3f))
-        val (mark, color) = when (line.day?.present) { true -> "P" to C.green; false -> "A" to C.red; null -> "–" to C.muted }
-        Text(mark, color = color, fontSize = 20.sp, fontWeight = FontWeight.Bold,
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-            modifier = Modifier.weight(0.8f).padding(end = 6.dp).clip(RoundedCornerShape(8.dp)).background(C.bg)
-                .clickable(enabled = open) {
-                    val next = when (line.day?.present) { null -> true; true -> false; false -> null }
-                    KajStore.setCell(m.id, line.date, next, Hazira.taka(given) ?: 0)
-                }.padding(vertical = 10.dp))
-        Text(if (line.wage > 0) Hazira.format(line.wage, L.bn) else "–", color = C.text, fontSize = 15.sp, modifier = Modifier.weight(1f))
-        androidx.compose.foundation.text.BasicTextField(given, { v ->
-            val t = v.filter { it.isDigit() || it in "০১২৩৪৫৬৭৮৯" }.take(7)
-            given = t
-            Hazira.taka(t)?.let { KajStore.setCell(m.id, line.date, line.day?.present, it) }
-        }, enabled = open, singleLine = true,
-            textStyle = androidx.compose.ui.text.TextStyle(color = C.blue, fontSize = 15.sp),
-            cursorBrush = androidx.compose.ui.graphics.SolidColor(C.blue),
-            // shown in Bangla digits like the rest of the sheet (one digit stays one digit, so the cursor is right)
-            visualTransformation = { t -> androidx.compose.ui.text.input.TransformedText(
-                androidx.compose.ui.text.AnnotatedString(L.digits(t.text)), androidx.compose.ui.text.input.OffsetMapping.Identity) },
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-            modifier = Modifier.weight(1.2f).padding(end = 6.dp).clip(RoundedCornerShape(8.dp)).background(C.bg)
-                .padding(horizontal = 8.dp, vertical = 10.dp))
-        Text(Hazira.format(line.owedAfter, L.bn), color = if (line.owedAfter < 0) C.red else C.text, fontSize = 15.sp,
-            fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1.1f))
+private fun CellText(text: String, modifier: Modifier, color: Color = C.text, bold: Boolean = false, end: Boolean = false, size: Int = 15) {
+    androidx.compose.foundation.layout.Box(modifier.padding(horizontal = 6.dp, vertical = 9.dp),
+        contentAlignment = if (end) Alignment.CenterEnd else Alignment.Center) {
+        Text(text, color = color, fontSize = size.sp, fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal, maxLines = 1)
     }
+}
+
+/** The grid's heading row, shaded like a spreadsheet's. */
+@Composable
+private fun SheetHead() {
+    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
+        listOf("#" to W_NO, L.t("তারিখ", "Date") to W_DATE, "P/A" to W_PA, L.t("হাজিরা", "Wage") to W_WAGE,
+            L.t("দিল", "Given") to W_GIVEN, L.t("পাওনা", "Owed") to W_OWED)
+            .forEach { (h, w) -> CellText(h, cell(w, C.cardHigh), bold = true, size = 14) }
+    }
+}
+
+/** The totals row under the grid: days present, wages, taka given, still owed. */
+@Composable
+private fun SheetTotal(sum: Hazira.Sum) {
+    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
+        CellText("", cell(W_NO, C.cardHigh))
+        CellText(L.t("মোট", "Total"), cell(W_DATE, C.cardHigh), bold = true)
+        CellText(L.digits(sum.present.toString()) + "P", cell(W_PA, C.cardHigh), color = C.green, bold = true, size = 14)
+        CellText(Hazira.format(sum.wages, L.bn), cell(W_WAGE, C.cardHigh), bold = true, end = true)
+        CellText(Hazira.format(sum.given, L.bn), cell(W_GIVEN, C.cardHigh), color = C.blue, bold = true, end = true)
+        CellText(Hazira.format(sum.owed, L.bn), cell(W_OWED, C.cardHigh), color = if (sum.owed < 0) C.red else C.green, bold = true, end = true)
+    }
+}
+
+/** One editable line of the mason's sheet: number, date, P/A (tap to change), wage, taka given (typed in place), owed. */
+@Composable
+private fun SheetLine(m: Mistri, line: Hazira.Line, no: Int, open: Boolean, changeRate: () -> Unit) {
+    var given by remember(line.date, line.day?.given) { mutableStateOf(line.day?.given?.takeIf { it > 0 }?.toString() ?: "") }
+    var focused by remember { mutableStateOf(false) }
+    val today = line.date == LocalDate.now()
+    val bg = if (today) C.greenSoft else C.card
+    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
+        CellText(L.digits(no.toString()), cell(W_NO, C.cardHigh), color = C.muted, size = 13)
+        // day, month and year: wages are often paid long after the work
+        CellText(HazWords.day(line.date), cell(W_DATE, bg), color = if (line.day == null) C.muted else C.text, bold = today, size = 14)
+        val (mark, color) = when (line.day?.present) { true -> "P" to C.green; false -> "A" to C.red; null -> "" to C.muted }
+        CellText(mark, cell(W_PA, bg).clickable(enabled = open) {
+            val next = when (line.day?.present) { null -> true; true -> false; false -> null }
+            KajStore.setCell(m.id, line.date, next, Hazira.taka(given) ?: 0)
+        }, color = color, bold = true, size = 18)
+        // the wage follows the mason's wage for that day; a tap here changes it from this day on
+        val raised = line.date in m.rateFrom
+        CellText((if (raised) "↑" else "") + if (line.wage > 0) Hazira.format(line.wage, L.bn) else "",
+            cell(W_WAGE, bg).clickable(enabled = open, onClick = changeRate), color = if (raised) C.green else C.text, bold = raised, end = true)
+        androidx.compose.foundation.layout.Box(cell(W_GIVEN, bg)
+            // the cell being typed in gets a green frame, like the active cell of a spreadsheet
+            .then(if (focused) Modifier.border(2.dp, C.green) else Modifier)
+            .padding(horizontal = 6.dp, vertical = 9.dp), contentAlignment = Alignment.CenterEnd) {
+            androidx.compose.foundation.text.BasicTextField(given, { v ->
+                val t = v.filter { it.isDigit() || it in "০১২৩৪৫৬৭৮৯" }.take(7)
+                given = t
+                Hazira.taka(t)?.let { KajStore.setCell(m.id, line.date, line.day?.present, it) }
+            }, enabled = open, singleLine = true,
+                textStyle = androidx.compose.ui.text.TextStyle(color = C.blue, fontSize = 15.sp, textAlign = androidx.compose.ui.text.style.TextAlign.End),
+                cursorBrush = androidx.compose.ui.graphics.SolidColor(C.blue),
+                // shown in Bangla digits like the rest of the sheet (one digit stays one digit, so the cursor is right)
+                visualTransformation = { t -> androidx.compose.ui.text.input.TransformedText(
+                    androidx.compose.ui.text.AnnotatedString(L.digits(t.text)), androidx.compose.ui.text.input.OffsetMapping.Identity) },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused })
+        }
+        CellText(Hazira.format(line.owedAfter, L.bn), cell(W_OWED, bg), color = if (line.owedAfter < 0) C.red else C.text,
+            bold = true, end = true)
+    }
+}
+
+/** The wage from one day on: that day and every later one use it, earlier days keep theirs. */
+@Composable
+private fun RateDialog(m: Mistri, from: LocalDate, close: () -> Unit) {
+    var rate by remember { mutableStateOf(m.rateOn(from).toString()) }
+    val value = Hazira.taka(rate)?.takeIf { it > 0 }
+    AlertDialog(
+        onDismissRequest = close,
+        title = { Text(HazWords.day(from) + L.t(" থেকে দিনের হাজিরা", ": wage from this day")) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(rate, { rate = it.take(7) }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), isError = value == null,
+                    label = { Text(L.t("দিনের হাজিরা কত টাকা", "Wage for one day (Tk)")) })
+                Text(L.t("এই দিন আর এর পরের সব দিন এই হাজিরায় হিসাব হবে। আগের দিনগুলো আগের হাজিরাতেই থাকবে।",
+                    "This day and every later day use this wage. Earlier days keep the old one."), color = C.muted, fontSize = 14.sp)
+                if (from in m.rateFrom) TextButton(onClick = {
+                    KajStore.setRateFrom(m.id, from, m.copy(rateFrom = m.rateFrom - from).rateOn(from)); close()
+                }) { Text(L.t("এই দিনের বদল মুছুন (আগের হাজিরায় ফেরত)", "Undo this change (back to the earlier wage)"), color = C.red) }
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = value != null, onClick = { KajStore.setRateFrom(m.id, from, value ?: return@TextButton); close() }) {
+                Text(L.t("রাখুন", "Save"))
+            }
+        },
+        dismissButton = { TextButton(onClick = close) { Text(L.t("বাতিল", "Cancel")) } },
+    )
 }

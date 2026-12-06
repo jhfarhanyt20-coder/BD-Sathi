@@ -102,7 +102,13 @@ data class Mistri(
     val closedOn: java.time.LocalDate? = null,
     /** the first day of the sheet; null = the day the mason was added */
     val startDate: java.time.LocalDate? = null,
+    /** wage raises (or cuts): from that day on, this many taka a day; before the first one, [rate] */
+    val rateFrom: Map<java.time.LocalDate, Long> = emptyMap(),
 ) {
+    /** the wage for one day of work on [date]: the latest change on or before it, else the first wage */
+    fun rateOn(date: java.time.LocalDate): Long =
+        rateFrom.filterKeys { !it.isAfter(date) }.maxByOrNull { it.key }?.value ?: rate
+
     /** the first row of the sheet */
     val start: java.time.LocalDate get() = startDate
         ?: java.time.Instant.ofEpochMilli(createdAt).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
@@ -110,12 +116,18 @@ data class Mistri(
     fun toJson(): JSONObject = JSONObject().put("id", id).put("name", name).put("phone", phone).put("rate", rate)
         .put("createdAt", createdAt).put("closedOn", closedOn?.toString() ?: JSONObject.NULL)
         .put("startDate", startDate?.toString() ?: JSONObject.NULL)
+        .put("rateFrom", JSONObject(rateFrom.map { (d, r) -> d.toString() to r }.toMap() as Map<*, *>))
 
     companion object {
         fun from(o: JSONObject) = Mistri(o.getLong("id"), o.optString("name"), o.optString("phone"),
             o.getLong("rate").also { require(it > 0) }, o.optLong("createdAt"),
             if (o.isNull("closedOn")) null else runCatching { java.time.LocalDate.parse(o.optString("closedOn")) }.getOrNull(),
-            if (o.isNull("startDate")) null else runCatching { java.time.LocalDate.parse(o.optString("startDate")) }.getOrNull())
+            if (o.isNull("startDate")) null else runCatching { java.time.LocalDate.parse(o.optString("startDate")) }.getOrNull(),
+            o.optJSONObject("rateFrom")?.let { j ->
+                j.keys().asSequence().mapNotNull { k ->
+                    runCatching { java.time.LocalDate.parse(k) to j.getLong(k) }.getOrNull()?.takeIf { it.second > 0 }
+                }.toMap()
+            } ?: emptyMap())
     }
 }
 
@@ -252,7 +264,7 @@ object Hazira {
         var owed = 0L
         return generateSequence(first) { it.plusDays(1) }.takeWhile { !it.isAfter(last) }.take(3700).map { d ->
             val day = byDate[d]
-            val wage = if (day?.present == true) m.rate else 0L
+            val wage = if (day?.present == true) m.rateOn(d) else 0L
             owed += wage - (day?.given ?: 0)
             Line(d, day, wage, owed)
         }.toList()
@@ -266,14 +278,14 @@ object Hazira {
     fun rows(m: Mistri, days: List<MistriDay>): List<Row> {
         var owed = 0L
         return days.sortedBy { it.date }.map { d ->
-            val wage = if (d.present == true) m.rate else 0L
+            val wage = if (d.present == true) m.rateOn(d.date) else 0L
             owed += wage - d.given
             Row(d, wage, owed)
         }
     }
 
     fun sum(m: Mistri, days: List<MistriDay>) = Sum(days.count { it.present == true }, days.count { it.present == false },
-        days.count { it.present == true } * m.rate, days.sumOf { it.given })
+        days.filter { it.present == true }.sumOf { m.rateOn(it.date) }, days.sumOf { it.given })
 
     private const val BN = "০১২৩৪৫৬৭৮৯"
 
@@ -582,6 +594,19 @@ object KajStore {
     }
 
     fun deleteMistri(id: Long) = update { d -> d.copy(mistris = d.mistris.filterNot { it.id == id }, days = d.days.filterNot { it.mistriId == id }) }
+
+    /**
+     * The wage changes from [from] on (earlier days keep theirs). Setting it back to what it already was
+     * removes the change.
+     */
+    fun setRateFrom(mistriId: Long, from: java.time.LocalDate, rate: Long) = update { d ->
+        d.copy(mistris = d.mistris.map { m ->
+            if (m.id != mistriId) m else {
+                val without = m.copy(rateFrom = m.rateFrom - from)
+                if (without.rateOn(from) == rate) without else without.copy(rateFrom = without.rateFrom + (from to rate))
+            }
+        })
+    }
 
     fun closeMistri(id: Long, day: java.time.LocalDate?) = update { d -> d.copy(mistris = d.mistris.map { if (it.id == id) it.copy(closedOn = day) else it }) }
 

@@ -70,6 +70,10 @@ object Excel {
         }
     }
 
+    /** 03/12/2026: day, month and year in every file */
+    private fun day(d: java.time.LocalDate, bn: Boolean) =
+        com.bdcoder.sathi.L.digits("%02d/%02d/%04d".format(d.dayOfMonth, d.monthValue, d.year), bn)
+
     private fun safeName(name: String) = name.replace(Regex("[^\\p{L}\\p{N}_-]+"), "-").trim('-').take(40).ifBlank { "hisab" }
 
     /** saves the file in the app's share folder and returns it */
@@ -96,11 +100,12 @@ object Excel {
         s.row(t("নাম", "Name"), m.name)
         if (m.phone.isNotBlank()) s.row(t("মোবাইল", "Mobile"), m.phone)
         s.row(t("দিনের হাজিরা (টাকা)", "Wage a day (Tk)"), m.rate)
-        m.closedOn?.let { s.row(t("হিসাব ক্লোজ", "Closed on"), it.toString()) }
+        m.rateFrom.toSortedMap().forEach { (d, r) -> s.row(t("হাজিরা বদল ", "Wage from ") + day(d, bn), r) }
+        m.closedOn?.let { s.row(t("হিসাব ক্লোজ", "Closed on"), day(it, bn)) }
         s.blank()
         s.head(t("তারিখ", "Date"), "P/A", t("হাজিরা (টাকা)", "Wage (Tk)"), t("দিল (টাকা)", "Given (Tk)"), t("পাওনা (টাকা)", "Owed (Tk)"))
         Hazira.rows(m, days).forEach { r ->
-            s.row(r.day.date.toString(), when (r.day.present) { true -> "P"; false -> "A"; null -> "" }, r.wage, r.day.given, r.owedAfter)
+            s.row(day(r.day.date, bn), when (r.day.present) { true -> "P"; false -> "A"; null -> "" }, r.wage, r.day.given, r.owedAfter)
         }
         s.blank()
         val sum = Hazira.sum(m, days)
@@ -120,7 +125,7 @@ object Excel {
         s.head(t("ব্যয় হিসাব", "Expenses"))
         s.blank()
         s.head(t("তারিখ", "Date"), t("কী খরচ", "What"), t("টাকা", "Taka"))
-        list.sortedBy { it.date }.forEach { e -> s.row(e.date.toString(), e.what, e.amount) }
+        list.sortedBy { it.date }.forEach { e -> s.row(day(e.date, bn), e.what, e.amount) }
         s.blank()
         s.head(t("মোট খরচ (টাকা)", "Spent in all (Tk)"), null, list.sumOf { it.amount })
         return s
@@ -136,7 +141,7 @@ object Excel {
         s.blank()
         s.head(t("তারিখ", "Date"), t("কী খরচ", "What"), t("টাকা", "Taka"))
         val costs = data.costsOf(site.id).sortedBy { it.date }
-        costs.forEach { c -> s.row(c.date.toString(), c.what, c.amount) }
+        costs.forEach { c -> s.row(day(c.date, bn), c.what, c.amount) }
         s.blank()
         s.head(t("মোট খরচ (টাকা)", "Spent in all (Tk)"), null, costs.sumOf { it.amount })
         return s
